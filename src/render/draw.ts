@@ -8,6 +8,7 @@ import { WEATHER } from '../data/weather.ts';
 import { WEAPONS } from '../data/weapons.ts';
 import { makeCache, buildTables, shade, retop, type TerrainCache } from './terrain.ts';
 import { getSprites, STARS, RIDGE } from './sprites.ts';
+import { weaponChip, preloadWeaponArt } from './weapon-art.ts';
 import type { Engine } from '../engine/engine.ts';
 import type { Tank } from '../engine/types.ts';
 
@@ -17,6 +18,7 @@ export class Renderer {
 
   constructor(public cv: HTMLCanvasElement) {
     this.ctx = cv.getContext('2d')!;
+    preloadWeaponArt(); // decode weapon flight-icons during boot, not on the first shot
   }
 
   private ensureCache(eng: Engine): TerrainCache {
@@ -235,9 +237,21 @@ export class Renderer {
       } else if (p.homing && !p.seek) { // Guided shots: a finned missile pointing where it flies
         ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang); ctx.fillStyle = c; ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(rad * 1.9, 0); ctx.lineTo(-rad, rad * 0.85); ctx.lineTo(-rad * 0.5, 0); ctx.lineTo(-rad, -rad * 0.85); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#fff6df'; ctx.beginPath(); ctx.arc(rad * 0.4, 0, rad * 0.4, 0, 6.2832); ctx.fill(); ctx.restore();
       } else {
-        ctx.fillStyle = p.seek ? '#2a2206' : '#fff6df'; ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, 6.2832); ctx.fill();
-        ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.stroke();
-        ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(p.x - rad * 0.3, p.y - rad * 0.3, rad * 0.3, 0, 6.2832); ctx.fill();
+        // Most weapons: fly the weapon's own icon (recoloured game-icons silhouette) instead of a
+        // bare glowing circle. Hornet seeds (seek) and any shot whose icon hasn't decoded yet fall
+        // back to the round shot below.
+        const chip = p.seek ? null : weaponChip(p.wid, c);
+        if (chip) {
+          const isz = clamp(rad * 4.5, 20, 36);
+          ctx.save(); ctx.translate(p.x, p.y);
+          ctx.rotate(reduced ? 0 : T * 2.4 * Math.sign(p.vx || 1)); // slow tumble; the trail shows heading
+          ctx.drawImage(chip, -isz / 2, -isz / 2, isz, isz);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = p.seek ? '#2a2206' : '#fff6df'; ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, 6.2832); ctx.fill();
+          ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.stroke();
+          ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(p.x - rad * 0.3, p.y - rad * 0.3, rad * 0.3, 0, 6.2832); ctx.fill();
+        }
       }
       ctx.globalAlpha = 1;
       if (p.y < -6 && p.x > 0 && p.x < W) { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(p.x, 4); ctx.lineTo(p.x - 6, 14); ctx.lineTo(p.x + 6, 14); ctx.closePath(); ctx.fill(); }

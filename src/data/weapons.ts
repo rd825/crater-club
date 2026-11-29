@@ -53,6 +53,7 @@ export interface WeaponSpec {
   split?: boolean;
   roll?: boolean;
   homing?: boolean;
+  lock?: boolean; // hard lock-on homing (reliable beams) — vs the gentle, missable "assist" homing
   straight?: boolean;
   burst?: boolean;
   boom?: boolean; // boomerang
@@ -81,6 +82,7 @@ export interface WeaponSpec {
   tint?: string; // override projectile colour (e.g. rocky brown for Sticks & Stones)
   wm?: 'booster' | 'wiggle' | 'boring';
   charge?: boolean; // overcharge: damage scales with the power the shot was fired at
+  rollpow?: boolean; // roller whose damage scales with how far it rolls (builds momentum down hills)
   battery?: boolean; // drops a lightning bolt at every bounce
   zap?: boolean; // leaves lightning bolts as it skips / bounces
   grind?: boolean; // a surface disc that grinds THROUGH tanks instead of stopping (Flywheel)
@@ -200,11 +202,11 @@ export const WEAPONS: Record<string, Weapon> = {
   dangerrope: { name: 'Danger Rope', desc: 'An electrified rope lassos the nearest rival and drags it toward you.', rating: 3.3, spec: { r: 24, dmg: 16, kind: 'shove', sh: 'rope' } },
 
   // Auto-target energy (easy to aim)
-  turbocannon: { name: 'Turbo Cannon', desc: 'Fast energy bolts that auto-centre on the nearest rival and phase through any hill in the way.', rating: 3.7, spec: { r: 26, dmg: 22, straight: true, homing: true, ghost: true, beam: true } },
-  neutron: { name: 'Neutron Beam', desc: 'An unstoppable beam that locks a rival and pierces every tank and hill between.', rating: 3.9, spec: { r: 24, dmg: 30, straight: true, ghost: true, homing: true, beam: true } },
-  howitzer: { name: 'Howitzer', desc: 'A cannon-launched guided shell with pinpoint accuracy that digs in before it blows.', rating: 3.6, spec: { r: 40, dmg: 26, homing: true, pierce: true, beam: true } },
+  turbocannon: { name: 'Turbo Cannon', desc: 'Fast energy bolts that auto-centre on the nearest rival and phase through any hill in the way.', rating: 3.7, spec: { r: 26, dmg: 22, straight: true, homing: true, lock: true, ghost: true, beam: true } },
+  neutron: { name: 'Neutron Beam', desc: 'An unstoppable beam that locks a rival and pierces every tank and hill between.', rating: 3.9, spec: { r: 24, dmg: 30, straight: true, ghost: true, homing: true, lock: true, beam: true } },
+  howitzer: { name: 'Howitzer', desc: 'A cannon-launched guided shell with pinpoint accuracy that digs in before it blows.', rating: 3.6, spec: { r: 40, dmg: 26, homing: true, lock: true, pierce: true, beam: true } },
   displacer: { name: 'Displacer Beam', desc: 'A wide beam that phases through dirt but shoves every tank it touches back.', rating: 3.2, spec: { r: 24, dmg: 10, straight: true, bore: 100000, boreR: 5, kind: 'shove', sh: 'push', beam: true } },
-  upheaval: { name: 'Upheaval', desc: 'Rise up out of cover, then fire a charged beam into the sky that falls onto a rival.', rating: 3.5, spec: { r: 34, dmg: 24, homing: true, ghost: true, rise: true, beam: true } },
+  upheaval: { name: 'Upheaval', desc: 'Rise up out of cover, then fire a charged beam into the sky that falls onto a rival.', rating: 3.5, spec: { r: 34, dmg: 24, homing: true, lock: true, ghost: true, rise: true, beam: true } },
   spinlasers: { name: 'Spin Lasers', desc: 'Bouncing robotic spheres that laser a rival the instant they come into sight.', rating: 3.4, spec: { r: 22, dmg: 10, kind: 'spinlaser', walls: true, danger: 80 } },
 
   // Bounce & ricochet
@@ -226,7 +228,7 @@ export const WEAPONS: Record<string, Weapon> = {
   sticksstones: { name: 'Sticks & Stones', desc: 'Flings a scatter of heavy boulders that tumble downhill and crush what they roll over.', rating: 3.3, spec: { r: 30, dmg: 15, roll: true, tint: '#b2855a' }, pellets: 5 },
 
   // Special
-  bumperbowling: { name: 'Bumper Bowling', desc: 'A frenetic cannonball that hits harder the more power you fire it with.', rating: 3.3, spec: { r: 40, dmg: 18, charge: true } },
+  bumperbowling: { name: 'Bumper Bowling', desc: 'A heavy ball that tumbles downhill, hitting harder the farther it rolls before it blows.', rating: 3.3, spec: { r: 40, dmg: 18, roll: true, rollpow: true } },
 };
 
 export const WEAPON_IDS = Object.keys(WEAPONS);
