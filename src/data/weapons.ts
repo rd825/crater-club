@@ -3,9 +3,10 @@
 // `kind`s) with fresh tuning, fans and names — no new engine code, so they all stay deterministic.
 // spec fields: r blast radius, dmg, danger (how far friends should stay), flight flags,
 // one impact `kind`, or `self` for weapons that fire nothing.
-// Design note: the `boom` (boomerang) flag and the `smoke` kind are left UNUSED on purpose —
-// both were pulled for being un-PvP (boomerang hit the firer; smoke was useless). Don't add
-// weapons that use them. New weapons should threaten rivals, not the shooter.
+// Design note: the `boom` (boomerang) flag, the `smoke` kind, AND the `plumb` (vertical-drop)
+// flag are left UNUSED on purpose — all three were pulled (boomerang hit the firer; smoke was
+// useless in PvP; plumb's straight-down drop is unaimable). Don't add weapons that use them.
+// The second fifty are modelled on real Pocket Tanks weapon packs; each has its own mechanic.
 
 export type WeaponKind =
   | 'drill'
@@ -29,7 +30,19 @@ export type WeaponKind =
   | 'smoke'
   | 'prism'
   | 'sticky'
-  | 'saw';
+  | 'saw'
+  // ---- second-fifty kinds (Pocket Tanks packs) ----
+  | 'shove' // displacement: move an enemy tank (sub-mode in `sh`)
+  | 'quake' // the whole map shakes; every tank slides downhill
+  | 'relocate' // move the FIRER's own tank (sub-mode in `mv`)
+  | 'build' // raise terrain/cover (sub-mode in `bd`)
+  | 'carve' // remove terrain in a pattern (sub-mode in `cv`)
+  | 'well' // tunnel/implode that pulls tanks in (sub-mode in `wl`)
+  | 'elem' // lingering elemental hazard (sub-mode in `el`)
+  | 'glue' // magnetized goo: root a tank in place
+  | 'worm' // underground traveller (sub-mode in `wm`)
+  | 'bombard' // cruise missiles called from the corners of the sky
+  | 'spinlaser';
 
 export type SelfKind = 'bubble';
 
@@ -60,6 +73,19 @@ export interface WeaponSpec {
   boreR?: number;
   kind?: WeaponKind;
   self?: SelfKind;
+  // ---- second-fifty sub-modes & flags (Pocket Tanks packs) ----
+  sh?: 'fling' | 'vacuum' | 'knock' | 'sinker' | 'bump' | 'wreck' | 'rope' | 'push';
+  mv?: 'dash' | 'leap' | 'retreat' | 'flyby';
+  bd?: 'rampart' | 'concrete' | 'sandstone' | 'bridge' | 'towers' | 'snowcone';
+  cv?: 'trench' | 'spikepit' | 'strip' | 'sandblast' | 'topsy';
+  wl?: 'chasm' | 'gravity';
+  el?: 'goo' | 'spark' | 'putty' | 'mud' | 'purge';
+  wm?: 'booster' | 'wiggle' | 'boring';
+  charge?: boolean; // overcharge: damage scales with the power the shot was fired at
+  battery?: boolean; // drops a lightning bolt at every bounce
+  zap?: boolean; // leaves lightning bolts as it skips / bounces
+  rise?: boolean; // raise the firer onto high ground as it fires (Upheaval)
+  line?: number; // launch a vertical line of N shells flying in formation (Flying Wall)
 }
 
 export interface Weapon {
@@ -126,68 +152,78 @@ export const WEAPONS: Record<string, Weapon> = {
   encore: { name: 'Encore', desc: 'Repeats the last weapon anyone fired.', rating: 2.8, spec: { r: 44, dmg: 26, meta: true } },
   mystery: { name: 'Mystery Box', desc: 'Turns into a random weapon the moment you fire it.', rating: 2.6, spec: { r: 44, dmg: 26, meta: true } },
 
-  // ---- the second fifty ----
-  // Drop / guided
-  deadfall: { name: 'Deadfall', desc: 'Hangs at the top of its arc, then drops dead straight down onto whatever sits below.', rating: 3, spec: { r: 46, dmg: 30, plumb: true } },
-  smartbomb: { name: 'Smart Bomb', desc: 'Coasts to the peak, picks the nearest rival, and lines up over them before it falls.', rating: 3.8, spec: { r: 40, dmg: 24, homing: true, plumb: true } },
-  seeker: { name: 'Seeker', desc: 'Leans hard toward the nearest rival the whole way down. Hard to hide from.', rating: 3.9, spec: { r: 40, dmg: 26, homing: true } },
-  cruise: { name: 'Cruise Salvo', desc: 'Three warheads fan out and each curls back onto the nearest tank.', rating: 3.6, spec: { r: 28, dmg: 14, homing: true }, fan: [-8, 0, 8] },
-  chainseeker: { name: 'Chain Seeker', desc: 'Homes onto a rival, then the blast forks a spark to the next two in reach.', rating: 3.7, spec: { r: 28, dmg: 20, homing: true, kind: 'arc' } },
+  // ---- the second fifty: Pocket Tanks packs, every one its own mechanic ----
+  // Displacement — move the enemy
+  fling: { name: 'Fling', desc: 'Slingshots the nearest rival off across the terrain.', rating: 3.2, spec: { r: 30, dmg: 14, kind: 'shove', sh: 'fling' } },
+  vacuum: { name: 'Vacuum Cannon', desc: 'A space-age vacuum that grabs the nearest rival and hurls it up and toward you.', rating: 3.3, spec: { r: 28, dmg: 12, kind: 'shove', sh: 'vacuum' } },
+  knockback: { name: 'Knockback', desc: 'A flurry of missiles that hammers the struck tank down into the ground.', rating: 3.3, spec: { r: 30, dmg: 20, kind: 'shove', sh: 'knock' } },
+  wrecker: { name: 'Wrecker', desc: 'Grabs the struck tank and slams it back and forth.', rating: 3.4, spec: { r: 30, dmg: 24, kind: 'shove', sh: 'wreck' } },
+  bumprockets: { name: 'Bump Rockets', desc: 'A barrage of little rockets that shove every tank nearby, skittering them across the ground.', rating: 3.2, spec: { r: 18, dmg: 8, kind: 'shove', sh: 'bump', danger: 80 }, pellets: 5 },
+  quake: { name: 'Earthquake', desc: 'The whole map shakes; every tank bounces downhill as the ground heaves.', rating: 3.4, spec: { r: 40, dmg: 14, kind: 'quake', danger: 120 } },
+  sinker: { name: 'Sinker', desc: 'Drives the nearest rival deep into the ground and buries it.', rating: 3.2, spec: { r: 30, dmg: 16, kind: 'shove', sh: 'sinker' } },
 
-  // Heavy / precision
-  warhead: { name: 'Warhead', desc: 'A fat warhead with a blast you can aim from the next county. Just not at your own feet.', rating: 4.4, spec: { r: 60, dmg: 48, danger: 120 } },
-  glasscannon: { name: 'Glass Cannon', desc: 'No splash to speak of — a dead-centre hit lands every last point of it.', rating: 3.4, spec: { r: 12, dmg: 64, bore: 12, boreR: 2 } },
-  jackhammer: { name: 'Jackhammer', desc: 'Chews straight through a hill and goes off in the soft ground behind it.', rating: 3.2, spec: { r: 22, dmg: 48, bore: 60, boreR: 4 } },
-  javelin: { name: 'Javelin', desc: 'A flat, fast lance that punches a short tunnel then detonates.', rating: 3.2, spec: { r: 30, dmg: 30, straight: true, bore: 200, boreR: 5 } },
-  plasma: { name: 'Plasma Bolt', desc: 'A dead-flat bolt that forks into the next tanks on the line when it hits.', rating: 3.6, spec: { r: 28, dmg: 24, straight: true, kind: 'arc' } },
+  // Self-mobility — move your own tank
+  dash: { name: 'Dash', desc: 'Your tank races forward along the ground, bashing any tank in its path.', rating: 3, spec: { r: 30, dmg: 20, kind: 'relocate', mv: 'dash' } },
+  rocketjump: { name: 'Rocket Launch', desc: 'A line-of-sight rocket jump that lands your tank almost anywhere you can see.', rating: 2, spec: { r: 0, dmg: 0, kind: 'relocate', mv: 'leap' } },
+  retreat: { name: 'Retreat', desc: 'Bolt for it — escape to the farthest safe point from your rivals.', rating: 1.8, spec: { r: 0, dmg: 0, kind: 'relocate', mv: 'retreat' } },
+  bombsaway: { name: 'Bombs Away', desc: 'Your tank flies across the sky and drops a bomb as it passes overhead.', rating: 3.3, spec: { r: 44, dmg: 26, kind: 'relocate', mv: 'flyby', danger: 80 } },
 
-  // Spreads & volleys
-  twin: { name: 'Twin Shot', desc: 'Two shells side by side that straddle a target.', rating: 3, spec: { r: 38, dmg: 20 }, fan: [-3, 3] },
-  fanfive: { name: 'Fan Five', desc: 'Five shells fanned wide to blanket a whole ridge.', rating: 3.5, spec: { r: 30, dmg: 14 }, fan: [-10, -5, 0, 5, 10] },
-  flak: { name: 'Flak', desc: 'Four fat slugs in a tight cone that hammer one patch of cover.', rating: 3.2, spec: { r: 28, dmg: 16 }, pellets: 4 },
-  buckshot: { name: 'Buckshot', desc: 'Ten pellets in a broad fan that rake an entire slope.', rating: 2.9, spec: { r: 16, dmg: 7 }, pellets: 10 },
-  triple: { name: 'Triple Tap', desc: 'Three shells down the same groove; each one digs the crater deeper.', rating: 3.3, spec: { r: 40, dmg: 18 }, repeat: 3, gap: 0.28, jitter: 0 },
-  volley: { name: 'Volley Gun', desc: 'Five quick rounds in a shaky burst that walk across cover.', rating: 3, spec: { r: 20, dmg: 9 }, repeat: 5, gap: 0.12, jitter: 2.2 },
-  barrage: { name: 'Barrage', desc: 'Wave after wave of three-shell salvos rain down on the mark.', rating: 3.7, spec: { r: 22, dmg: 9, danger: 120 }, fan: [-5, 0, 5], repeat: 3, gap: 0.25 },
+  // Terrain build — raise cover
+  rampart: { name: 'Rampart', desc: 'Build a tall wall and perch your tank on top of it to fire from high ground.', rating: 2.6, spec: { r: 20, dmg: 6, kind: 'build', bd: 'rampart' } },
+  concrete: { name: 'Concrete', desc: 'Pumps a slug of concrete slurry across the map to wall a rival in.', rating: 2.6, spec: { r: 24, dmg: 8, kind: 'build', bd: 'concrete' } },
+  sandstone: { name: 'Sandstone', desc: 'A sand-and-chemical slurry that hardens into a dome of cover where it lands.', rating: 2.2, spec: { r: 24, dmg: 6, kind: 'build', bd: 'sandstone' } },
+  bridgebomb: { name: 'Bridge', desc: 'Builds a bridge in your turret direction and drives your tank across it.', rating: 1.8, spec: { r: 0, dmg: 0, kind: 'build', bd: 'bridge' } },
+  grenadetowers: { name: 'Grenade Towers', desc: 'Raises two walls that lob live grenades while they build.', rating: 3.3, spec: { r: 40, dmg: 18, kind: 'build', bd: 'towers', danger: 90 } },
 
-  // Ground games
-  avalanche: { name: 'Avalanche', desc: 'A boulder that lands and rolls downhill into every gully and tunnel it finds.', rating: 3.3, spec: { r: 54, dmg: 32, roll: true } },
-  caltrops: { name: 'Caltrops', desc: 'Six jacks scatter and chase every slope at once.', rating: 3.1, spec: { r: 24, dmg: 11, roll: true }, fan: [-10, -6, -2, 2, 6, 10] },
-  superball: { name: 'Superball', desc: 'Bounces five times, bigger and angrier at every landing.', rating: 3.3, spec: { r: 22, dmg: 9, bounce: 5, grow: 7, danger: 110 } },
-  betty: { name: 'Bouncing Betty', desc: 'Blasts, then hops twice, each hop landing wider than the last.', rating: 3.2, spec: { r: 40, dmg: 22, bounce: 2, grow: 12, danger: 100 } },
-  stone: { name: 'Skipping Stone', desc: 'Skims five times across the ground before it finally goes up.', rating: 3, spec: { r: 40, dmg: 24, skip: 5 } },
-  grasshopper: { name: 'Grasshopper', desc: 'Pops down and springs five times toward the nearest rival.', rating: 3.2, spec: { r: 34, dmg: 18, hops: 5 } },
-  sandhog: { name: 'Bunker Breaker', desc: 'Drives deep before it blows, hollowing out a cave under whatever is covering up.', rating: 3.7, spec: { r: 70, dmg: 36, pierce: true } },
-  auger: { name: 'Auger', desc: 'Sinks a shaft straight down and caves in everything hiding at the bottom.', rating: 3.3, spec: { r: 50, dmg: 28, kind: 'drill' } },
-  tunnelrat: { name: 'Tunnel Rat', desc: 'Burrows sideways through the hill until it meets a tank to say hello to.', rating: 3.4, spec: { r: 50, dmg: 34, kind: 'mole' } },
-  ripsaw: { name: 'Ripsaw', desc: 'Rides the surface, sawing a trench clean through walls until it reaches a tank.', rating: 3, spec: { r: 34, dmg: 28, kind: 'saw' } },
+  // Terrain carve — remove ground
+  trench: { name: 'Trench', desc: 'Cuts a deep, narrow trench right where it lands.', rating: 2.6, spec: { r: 30, dmg: 12, kind: 'carve', cv: 'trench' } },
+  spikepit: { name: 'Spike Pit', desc: 'Digs a deep pit with a nasty surprise waiting at the bottom.', rating: 3.2, spec: { r: 40, dmg: 24, kind: 'carve', cv: 'spikepit', danger: 90 } },
+  stripmine: { name: 'Strip Mine', desc: 'Peels a wide, thin layer off the surface, scouring the tanks standing on it.', rating: 2.8, spec: { r: 30, dmg: 12, kind: 'carve', cv: 'strip', danger: 100 } },
+  sandblast: { name: 'Sand Blast', desc: 'A high-speed wave of sand that erodes the terrain and scours tanks.', rating: 3, spec: { r: 28, dmg: 16, kind: 'carve', cv: 'sandblast' } },
+  topsy: { name: 'Topsy-Turvy', desc: 'Twists a patch of terrain into a churned, lumpy trap.', rating: 2.6, spec: { r: 40, dmg: 12, kind: 'carve', cv: 'topsy', danger: 90 } },
+  chasm: { name: 'Chasm', desc: 'Tunnels underground, then opens a gaping hole that hauls tanks into it.', rating: 3.8, spec: { r: 60, dmg: 18, kind: 'well', wl: 'chasm', danger: 200 } },
+  gravity: { name: 'Gravity Grenade', desc: 'Crushes all the dirt and tanks at the mark into a sphere of floating rubble.', rating: 3.7, spec: { r: 50, dmg: 20, kind: 'well', wl: 'gravity', danger: 170 } },
 
-  // Fire, water & sky
-  magma: { name: 'Magma Pot', desc: 'Cracks open and floods the low ground with molten rock that runs and pools.', rating: 3.3, spec: { r: 30, dmg: 18, kind: 'sauce', danger: 100 } },
-  napalm: { name: 'Napalm', desc: 'Splashes two pools of fire that run downhill and settle in the hollows.', rating: 3.4, spec: { r: 22, dmg: 12, kind: 'sauce', danger: 110 }, fan: [-6, 6] },
-  caldera: { name: 'Caldera', desc: 'Bores a short way into the hill, then erupts lava out from the inside.', rating: 3.4, spec: { r: 30, dmg: 16, kind: 'sauce', bore: 50, boreR: 4, danger: 100 } },
-  floodgate: { name: 'Floodgate', desc: 'Blows a spring that floods the crater and throws the tank it soaks into the air.', rating: 2.9, spec: { r: 40, dmg: 16, kind: 'geyser' } },
-  wellspring: { name: 'Wellspring', desc: 'Drills a short bore, then bursts a flooding spring from inside the ground.', rating: 3.1, spec: { r: 36, dmg: 14, kind: 'geyser', bore: 40, boreR: 4 } },
-  cloudburst: { name: 'Cloudburst', desc: 'Calls a scatter of lightning down all around the mark.', rating: 3.4, spec: { r: 14, dmg: 6, kind: 'thunder', danger: 170 } },
-  carpet: { name: 'Carpet Bomb', desc: 'Marks the ground, then a long stick of bombs walks right across it.', rating: 3.9, spec: { r: 16, dmg: 6, kind: 'strike', danger: 170 } },
-  romancandle: { name: 'Roman Candle', desc: 'Bursts and kicks a fistful of bomblets back up into the sky.', rating: 3.2, spec: { r: 28, dmg: 10, kind: 'fountain', danger: 140 } },
-  zipper: { name: 'Zipper', desc: 'A run of blasts that unzips the ground away from where it lands.', rating: 3.3, spec: { r: 30, dmg: 13, kind: 'cracker', danger: 120 } },
+  // Elemental & lingering hazards
+  gammagoo: { name: 'Gamma Goo', desc: 'Melts the terrain into a glowing radioactive puddle that burns anything in it.', rating: 3.4, spec: { r: 34, dmg: 16, kind: 'elem', el: 'goo', danger: 100 } },
+  sparkstorm: { name: 'Spark Storm', desc: 'Flings burning chunks of magnetic metal that stick to the ground and smoulder.', rating: 3.3, spec: { r: 26, dmg: 12, kind: 'elem', el: 'spark', danger: 110 } },
+  putty: { name: 'Electric Putty', desc: 'Lobs blocks of electrified wet clay that zap any tank that comes near.', rating: 3.3, spec: { r: 30, dmg: 18, kind: 'elem', el: 'putty', danger: 90 } },
+  mudrunner: { name: 'Mudrunner', desc: 'An underground stream bursts up through the ground in a muddy deluge.', rating: 3, spec: { r: 38, dmg: 16, kind: 'elem', el: 'mud' } },
+  purge: { name: 'Barrier-Be-Gone', desc: "Strips a rival's shield and cover away and leaves them in a smouldering fire.", rating: 3.2, spec: { r: 30, dmg: 14, kind: 'elem', el: 'purge' } },
 
-  // Energy, gravity & tricks
-  teslacoil: { name: 'Tesla Coil', desc: 'The hit forks into sparks that leap to the next tanks in range.', rating: 3.6, spec: { r: 30, dmg: 24, kind: 'arc', danger: 60 } },
-  lightrod: { name: 'Light Rod', desc: 'Hovers in the air and rains burning light-rays straight down.', rating: 3.2, spec: { r: 12, dmg: 9, kind: 'prism', danger: 150 } },
-  singularity: { name: 'Singularity', desc: 'Tears a well that swallows dirt and drags tanks to the middle before it pops.', rating: 3.9, spec: { r: 64, dmg: 22, kind: 'hole', danger: 210 } },
-  faultline: { name: 'Fault Line', desc: 'The ground simply drops out, leaving a wide pit where it stood.', rating: 2.6, spec: { r: 66, dmg: 14, kind: 'sink', danger: 110 } },
-  bulldozer: { name: 'Bulldozer', desc: 'Shaves the hills flat and fills in the hollows across a wide stretch.', rating: 2.5, spec: { r: 84, dmg: 14, kind: 'level', danger: 150 } },
-  wasps: { name: 'Wasp Swarm', desc: 'Breaks open into a cloud of stingers that chase the nearest rival. Ground stops them.', rating: 3.3, spec: { r: 20, dmg: 7, kind: 'swarm', danger: 90 } },
-  hydra: { name: 'Hydra', desc: 'Splits at its peak into a rain of bomblets.', rating: 3.5, spec: { r: 30, dmg: 13, split: true, danger: 140 } },
-  shrapnel: { name: 'Shrapnel Shell', desc: 'Pops low over the ground and sprays shards straight down.', rating: 3.4, spec: { r: 22, dmg: 11, burst: true, danger: 120 } },
-  limpet: { name: 'Limpet Mine', desc: 'Clamps on where it lands and waits for the next shot, then levels the neighbourhood.', rating: 3.4, spec: { r: 84, dmg: 40, kind: 'sticky', danger: 120 } },
-  vampire: { name: 'Vampire', desc: 'A clean hit drains their health straight into yours.', rating: 3.3, spec: { r: 28, dmg: 16, kind: 'steal' } },
-  jinx: { name: 'Jinx Gas', desc: 'Any tank left in the cloud fires its next shot backwards.', rating: 2.7, spec: { r: 22, dmg: 7, kind: 'hiccup', danger: 90 } },
-  ricochet: { name: 'Ricochet', desc: 'Banks off the side walls of the map. Set up the trick shot.', rating: 2.9, spec: { r: 44, dmg: 28, walls: true } },
-  balloon: { name: 'Barrage Balloon', desc: 'Blooms a chute and drifts in on the wind before a wide, lazy blast.', rating: 3.5, spec: { r: 70, dmg: 30, chute: true } },
-  concussion: { name: 'Concussion Shell', desc: 'A pressure wave that spares the dirt and bowls tanks right off their feet.', rating: 3, spec: { r: 130, dmg: 20, kind: 'thump' } },
+  // Status & control
+  magnablobs: { name: 'Magnablobs', desc: 'Magnetized goo glues the nearest rival in place — it can’t drive next turn.', rating: 3, spec: { r: 26, dmg: 10, kind: 'glue', danger: 60 } },
+  snowcone: { name: 'Snow Cone', desc: "Builds an icy cone of barrier right around a rival's tank.", rating: 2.8, spec: { r: 24, dmg: 6, kind: 'build', bd: 'snowcone' } },
+  dangerrope: { name: 'Danger Rope', desc: 'An electrified rope lassos the nearest rival and drags it toward you.', rating: 3.3, spec: { r: 24, dmg: 16, kind: 'shove', sh: 'rope' } },
+
+  // Auto-target energy (easy to aim)
+  turbocannon: { name: 'Turbo Cannon', desc: 'Fast energy bolts that auto-centre on the nearest rival.', rating: 3.7, spec: { r: 26, dmg: 22, straight: true, homing: true } },
+  neutron: { name: 'Neutron Beam', desc: 'An unstoppable beam that locks a rival and pierces every tank and hill between.', rating: 3.9, spec: { r: 24, dmg: 30, straight: true, ghost: true, homing: true } },
+  howitzer: { name: 'Howitzer', desc: 'A cannon-launched guided shell with pinpoint accuracy that digs in before it blows.', rating: 3.6, spec: { r: 40, dmg: 26, homing: true, pierce: true } },
+  displacer: { name: 'Displacer Beam', desc: 'A wide beam that phases through dirt but shoves every tank it touches back.', rating: 3.2, spec: { r: 24, dmg: 10, straight: true, bore: 100000, boreR: 5, kind: 'shove', sh: 'push' } },
+  upheaval: { name: 'Upheaval', desc: 'Rise up out of cover, then fire a charged beam into the sky that falls onto a rival.', rating: 3.5, spec: { r: 34, dmg: 24, homing: true, ghost: true, rise: true } },
+  spinlasers: { name: 'Spin Lasers', desc: 'Bouncing robotic spheres that laser a rival the instant they come into sight.', rating: 3.4, spec: { r: 22, dmg: 10, kind: 'spinlaser', walls: true, danger: 80 } },
+
+  // Bounce & ricochet
+  zapstix: { name: 'Zap Stix', desc: 'A skipping bolt that skips, seeks, and zaps whatever it passes.', rating: 3.2, spec: { r: 24, dmg: 16, skip: 3, zap: true } },
+  sparkatron: { name: 'Sparkatron', desc: 'A weaponized gyroscope that sparks and ricochets off every surface.', rating: 3.1, spec: { r: 26, dmg: 16, walls: true, skip: 2, zap: true } },
+  rebound: { name: 'Rebound Lasers', desc: 'Bouncy laser beams that reflect off terrain, walls, and ceiling.', rating: 3.1, spec: { r: 22, dmg: 14, walls: true, bounce: 3, zap: true, danger: 80 } },
+  battery: { name: 'Battery', desc: 'A bouncing rechargeable cell that throws lightning and fire at every hop.', rating: 3.4, spec: { r: 28, dmg: 16, bounce: 3, grow: 4, battery: true, danger: 90 } },
+
+  // Underground worms
+  boosterworm: { name: 'Booster Worm', desc: 'A rocket-powered worm that flies and digs across the field, then blows.', rating: 3.3, spec: { r: 34, dmg: 22, kind: 'worm', wm: 'booster' } },
+  wiggleworm: { name: 'Wiggle Worm', desc: 'An acrobatic worm that tumbles and tunnels underground toward the nearest rival.', rating: 3.5, spec: { r: 34, dmg: 26, kind: 'worm', wm: 'wiggle' } },
+  boring: { name: 'Boring Missiles', desc: 'A barrage of drill missiles that burrow through dirt and erupt from under a rival.', rating: 3.3, spec: { r: 24, dmg: 12, kind: 'worm', wm: 'boring', danger: 90 }, pellets: 3 },
+
+  // Multi-projectile formations
+  nailgun: { name: 'Nail Gun', desc: 'A barrage of steel beams that pierce straight through terrain and tanks.', rating: 3.4, spec: { r: 18, dmg: 20, straight: true, bore: 120, boreR: 3 }, fan: [-5, -2.5, 0, 2.5, 5] },
+  flyingwall: { name: 'Flying Wall', desc: 'An expanding line of shells that fly out in formation.', rating: 3.3, spec: { r: 28, dmg: 14, straight: true, line: 5, danger: 90 } },
+  bombardment: { name: 'Bombardment', desc: 'Calls down a volley of cruise missiles from every corner of the sky.', rating: 3.8, spec: { r: 30, dmg: 14, kind: 'bombard', danger: 160 } },
+  sixshooter: { name: 'Six Shooter', desc: 'Rapid-fire trick bullets that skip once and explode on the second impact.', rating: 3.2, spec: { r: 26, dmg: 14, skip: 1 }, repeat: 6, gap: 0.12, jitter: 1.5 },
+  sticksstones: { name: 'Sticks & Stones', desc: 'Flings a scatter of boulders and dynamite that roll downhill and blow.', rating: 3.3, spec: { r: 26, dmg: 14, roll: true }, pellets: 5 },
+
+  // Special
+  bumperbowling: { name: 'Bumper Bowling', desc: 'A frenetic cannonball that hits harder the more power you fire it with.', rating: 3.3, spec: { r: 40, dmg: 18, charge: true } },
 };
 
 export const WEAPON_IDS = Object.keys(WEAPONS);

@@ -276,4 +276,55 @@ describe('reworked weapons & terraform', () => {
     expect(Math.max(...hits)).toBeGreaterThan(36); // only a golden (x3) flip reaches here (base ~18)
     expect(Math.min(...hits)).toBeLessThan(30); // ...and a plain flip lands normally
   });
+
+  it('Magnablobs roots the nearest rival in place', () => {
+    const { eng, foe } = arena(111);
+    eng.loadAndAim('magnablobs', foe);
+    eng.fire();
+    resolve(eng);
+    expect(foe.rooted || 0).toBeGreaterThan(0); // glued — can't drive next turn
+  });
+
+  it('Fling knocks the struck tank sideways', () => {
+    const { eng } = arena(111);
+    const me = eng.cur();
+    const foe = eng.S.tanks.find((t) => t.id !== me.id)!;
+    pin(eng, foe, me.x + (me.x < eng.G.cols * CELL / 2 ? 260 : -260), me.y);
+    const x0 = foe.x;
+    eng.loadAndAim('fling', foe);
+    eng.fire();
+    resolve(eng);
+    expect(Math.abs(foe.x - x0)).toBeGreaterThan(15); // displaced across the terrain
+  });
+
+  it('Earthquake sets every tank sliding', () => {
+    const { eng } = arena(111);
+    const foe = eng.S.tanks.find((t) => t.id !== eng.cur().id)!;
+    const x0 = foe.x;
+    eng.loadAndAim('quake', foe);
+    eng.fire();
+    let moved = false;
+    for (let i = 0; i < 500 && eng.S.phase === 'flight'; i++) { eng.advance(0.05); if (foe.moveLeft > 0 || Math.abs(foe.x - x0) > 6) moved = true; }
+    expect(moved).toBe(true);
+  });
+
+  it('Neutron Beam pierces cover to hit a rival on the far side', () => {
+    const { eng } = arena(111);
+    const me = eng.cur();
+    const foe = eng.S.tanks.find((t) => t.id !== me.id)!;
+    const W = eng.G.cols * CELL, dir = me.x < W / 2 ? 1 : -1;
+    pin(eng, foe, me.x + dir * 360, me.y);
+    const g = eng.G.g, cols = eng.G.cols;
+    for (let X = me.x + dir * 120; dir > 0 ? X <= me.x + dir * 260 : X >= me.x + dir * 260; X += dir * 2)
+      for (let Y = me.y - 40; Y <= me.y + 10; Y += 2) {
+        const idx = ((Y / CELL) | 0) * cols + ((X / CELL) | 0);
+        if (idx >= 0 && idx < g.length) g[idx] = STONE;
+      }
+    me.weapons = ['neutron']; me.sel = 0; me.pending = null;
+    me.angle = dir > 0 ? 0 : 180; me.power = 80;
+    eng.S.phase = 'aim';
+    eng.fire();
+    resolve(eng);
+    expect(eng.S.taken[foe.id] || 0).toBeGreaterThan(0); // unstoppable: through the wall to the foe
+  });
 });
