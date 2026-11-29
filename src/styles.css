@@ -166,7 +166,7 @@ button:focus-visible, .chip:focus-visible { outline-offset: 2px; }
   background: color-mix(in srgb, var(--accent) 14%, var(--panel-2));
 }
 
-/* sandbox: one big current-weapon tile instead of dumping all 50 chips */
+/* sandbox: one big current-weapon tile instead of dumping all the weapon chips */
 .sandrow { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; justify-content: flex-start; }
 .weapon-now {
   display: flex; align-items: center; gap: 10px; text-align: left;
