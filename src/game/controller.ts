@@ -10,6 +10,7 @@ import { WebAudio } from '../audio/sound.ts';
 import { Renderer } from '../render/draw.ts';
 import { Store } from './store.ts';
 import { DEFAULT_SETTINGS, validateSettings, type Settings } from '../data/options.ts';
+import { WEAPONS } from '../data/weapons.ts';
 import { clamp } from '../engine/math.ts';
 
 const SETTINGS_KEY = 'craterclub.settings.v3';
@@ -230,7 +231,18 @@ export class GameController {
   cycle(d: number): void {
     if (!this.canHuman() || this.engine.S.tracerRound) return;
     const t = this.engine.cur(), n = t.weapons.length;
-    if (n) { this.engine.unarm(); t.sel = (t.sel + d + n) % n; this.store.bump(); }
+    if (!n) return;
+    this.engine.unarm();
+    if (this.engine.S.sandbox) {
+      // In the playground the picker lists weapons alphabetically, so Q/E should step through
+      // them in that same order (t.weapons itself is stored in internal order, not by name).
+      const order = t.weapons.map((_id, i) => i).sort((a, b) => WEAPONS[t.weapons[a]].name.localeCompare(WEAPONS[t.weapons[b]].name));
+      const pos = order.indexOf(t.sel);
+      t.sel = order[((pos < 0 ? 0 : pos) + d + n) % n];
+    } else {
+      t.sel = (t.sel + d + n) % n;
+    }
+    this.store.bump();
   }
   selectWeapon(i: number): void { if (!this.canHuman()) return; this.engine.unarm(); this.engine.cur().sel = i; this.store.bump(); }
   drive(d: number): void { if (!this.canHuman()) return; this.unarm(); if (this.engine.startMove(this.engine.cur(), d)) this.store.bump(); }

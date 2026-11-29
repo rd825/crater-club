@@ -86,6 +86,10 @@ export interface Tank {
   dead: boolean;
   shield: number;
   hiccup: boolean;
+  /** Turns the tank is glued in place and can't drive (Magnablobs, Snow Cone). */
+  rooted?: number;
+  /** Turns of fire damage-over-time remaining (Barrier-Be-Gone, charged residue). */
+  burning?: number;
   pending: string | null;
   recoil: number;
   /** Which ground-shaping tools this tank has already spent this match (each tool is once per match). */
@@ -123,6 +127,10 @@ export interface Projectile extends WeaponSpec {
   pierceT?: number;
   /** Phantom: tank ids already pierced on this flight, so it passes through rather than re-hitting them. */
   hitIds?: number[];
+  // worm / boring-missile runtime state
+  wormT?: number; // seconds this worm/boring round has been travelling
+  erupt?: boolean; // boring missile: burrowed, now surging back up to the surface
+  startX?: number; // launch x, for travel-distance limits
 }
 
 export interface Boom {
@@ -183,6 +191,10 @@ export interface Bomb {
   owner: number;
   r: number;
   dmg: number;
+  /** Proximity mine / planted charge: detonate when a rival comes within `r` (not on a fuse). */
+  prox?: boolean;
+  /** Draw a lightning/zap flourish on detonation (Electric Putty, Grenade Towers). */
+  zap?: boolean;
 }
 export interface Smoke {
   x: number;
