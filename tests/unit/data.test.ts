@@ -14,9 +14,9 @@ const KNOWN_KINDS = new Set([
 const KNOWN_SELF = new Set(['bags', 'bubble', 'lift']);
 
 describe('weapons table', () => {
-  it('has exactly 50 weapons', () => {
-    expect(WEAPON_IDS).toHaveLength(50);
-    expect(KINDS).toBe(50);
+  it('has exactly 100 weapons', () => {
+    expect(WEAPON_IDS).toHaveLength(100);
+    expect(KINDS).toBe(100);
   });
 
   it('every weapon has a well-formed spec', () => {
@@ -45,7 +45,7 @@ describe('weapons table', () => {
   });
 
   it('MYSTERY_POOL excludes encore and mystery', () => {
-    expect(MYSTERY_POOL).toHaveLength(48);
+    expect(MYSTERY_POOL).toHaveLength(98);
     expect(MYSTERY_POOL).not.toContain('encore');
     expect(MYSTERY_POOL).not.toContain('mystery');
   });

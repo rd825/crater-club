@@ -11,20 +11,23 @@ export function Picker(): React.JSX.Element | null {
   return (
     <div className="overlay open" role="dialog" aria-modal="true" aria-label="Weapon picker">
       <div className="sheet wide">
-        <h2>All 50 weapons</h2>
+        <h2>All {t.weapons.length} weapons</h2>
         <p className="lede">Pick one to load it. Nothing runs out in the playground.</p>
         <div className="cards">
-          {t.weapons.map((id, i) => {
-            const w = WEAPONS[id];
-            return (
-              <button key={id} type="button" className="card" style={i === t.sel ? { ['--c' as string]: t.color } : undefined}
-                onClick={() => { g.closePicker(); g.selectWeapon(i); }}>
-                <img src={iconSrc(id)} alt="" width={32} height={32} />
-                <b>{w.name}</b>
-                <small>{w.desc}</small>
-              </button>
-            );
-          })}
+          {t.weapons
+            .map((id, i) => ({ id, i }))
+            .sort((a, b) => WEAPONS[a.id].name.localeCompare(WEAPONS[b.id].name))
+            .map(({ id, i }) => {
+              const w = WEAPONS[id];
+              return (
+                <button key={id} type="button" className="card" style={i === t.sel ? { ['--c' as string]: t.color } : undefined}
+                  onClick={() => { g.closePicker(); g.selectWeapon(i); }}>
+                  <img src={iconSrc(id)} alt="" width={32} height={32} />
+                  <b>{w.name}</b>
+                  <small>{w.desc}</small>
+                </button>
+              );
+            })}
         </div>
         <div className="go"><button type="button" className="ghost" onClick={() => g.closePicker()}>Close</button></div>
       </div>

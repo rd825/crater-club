@@ -22,7 +22,7 @@ test('every weapon fires in the playground', async ({ page }) => {
     eng.S.tracerRound = false;
     return eng.S.tanks[eng.S.turn].weapons.slice();
   });
-  expect(ids.length).toBe(50);
+  expect(ids.length).toBe(100);
 
   let fired = 0;
   for (const id of ids) {
@@ -39,6 +39,6 @@ test('every weapon fires in the playground', async ({ page }) => {
     fired++;
   }
 
-  expect(fired).toBe(50);
+  expect(fired).toBe(100);
   expect(cap.errors).toEqual([]);
 });

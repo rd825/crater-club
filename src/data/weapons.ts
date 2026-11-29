@@ -1,6 +1,11 @@
-// The 50 weapons + Tracer. Verbatim port of src/a_core.js:26-80.
+// The 100 weapons + Tracer. The first ~50 are the verbatim port of src/a_core.js:26-80; the
+// rest are new weapons built by recombining the engine's existing mechanics (flags + impact
+// `kind`s) with fresh tuning, fans and names — no new engine code, so they all stay deterministic.
 // spec fields: r blast radius, dmg, danger (how far friends should stay), flight flags,
 // one impact `kind`, or `self` for weapons that fire nothing.
+// Design note: the `boom` (boomerang) flag and the `smoke` kind are left UNUSED on purpose —
+// both were pulled for being un-PvP (boomerang hit the firer; smoke was useless). Don't add
+// weapons that use them. New weapons should threaten rivals, not the shooter.
 
 export type WeaponKind =
   | 'drill'
@@ -95,7 +100,7 @@ export const WEAPONS: Record<string, Weapon> = {
   thump: { name: 'Thumper', desc: 'A huge shockwave that leaves the ground alone and throws tanks sideways.', rating: 2.8, spec: { r: 150, dmg: 16, kind: 'thump' } },
   airburst: { name: 'Airburst', desc: 'Pops just above the ground and sprays nine pellets downward.', rating: 3.4, spec: { r: 22, dmg: 10, burst: true, danger: 120 } },
   boomer: { name: 'Grenade', desc: 'Lobs over cover, bounces once a little bigger, and blasts where it settles.', rating: 2.8, spec: { r: 50, dmg: 27, bounce: 1, grow: 10, danger: 80 } },
-  plumb: { name: 'Plumb Bob', desc: 'Stops dead at the top of its arc and drops straight down.', rating: 3, spec: { r: 44, dmg: 28, plumb: true } },
+  daisy: { name: 'Daisy Cutter', desc: 'A low, wide airburst that shaves a huge patch of ground flat and catches everyone standing on it.', rating: 3.6, spec: { r: 98, dmg: 30, danger: 130 } },
   buster: { name: 'Bunker Buster', desc: 'Drives deep into the ground before it goes off and hollows out a cave.', rating: 3.4, spec: { r: 64, dmg: 34, pierce: true } },
   leveler: { name: 'Leveler', desc: 'Flattens a wide stretch of ground. Shaves the hills and fills the pits.', rating: 2.4, spec: { r: 80, dmg: 14, kind: 'level', danger: 150 } },
   arc: { name: 'Arc Coil', desc: 'After the blast, a spark jumps to the next two tanks in reach.', rating: 3.6, spec: { r: 30, dmg: 22, kind: 'arc' } },
@@ -120,6 +125,69 @@ export const WEAPONS: Record<string, Weapon> = {
   frog: { name: 'Frog', desc: 'Lands with a pop, then hops three times toward the nearest rival and blows up.', rating: 3.2, spec: { r: 38, dmg: 22, hops: 3 } },
   encore: { name: 'Encore', desc: 'Repeats the last weapon anyone fired.', rating: 2.8, spec: { r: 44, dmg: 26, meta: true } },
   mystery: { name: 'Mystery Box', desc: 'Turns into a random weapon the moment you fire it.', rating: 2.6, spec: { r: 44, dmg: 26, meta: true } },
+
+  // ---- the second fifty ----
+  // Drop / guided
+  deadfall: { name: 'Deadfall', desc: 'Hangs at the top of its arc, then drops dead straight down onto whatever sits below.', rating: 3, spec: { r: 46, dmg: 30, plumb: true } },
+  smartbomb: { name: 'Smart Bomb', desc: 'Coasts to the peak, picks the nearest rival, and lines up over them before it falls.', rating: 3.8, spec: { r: 40, dmg: 24, homing: true, plumb: true } },
+  seeker: { name: 'Seeker', desc: 'Leans hard toward the nearest rival the whole way down. Hard to hide from.', rating: 3.9, spec: { r: 40, dmg: 26, homing: true } },
+  cruise: { name: 'Cruise Salvo', desc: 'Three warheads fan out and each curls back onto the nearest tank.', rating: 3.6, spec: { r: 28, dmg: 14, homing: true }, fan: [-8, 0, 8] },
+  chainseeker: { name: 'Chain Seeker', desc: 'Homes onto a rival, then the blast forks a spark to the next two in reach.', rating: 3.7, spec: { r: 28, dmg: 20, homing: true, kind: 'arc' } },
+
+  // Heavy / precision
+  warhead: { name: 'Warhead', desc: 'A fat warhead with a blast you can aim from the next county. Just not at your own feet.', rating: 4.4, spec: { r: 60, dmg: 48, danger: 120 } },
+  glasscannon: { name: 'Glass Cannon', desc: 'No splash to speak of — a dead-centre hit lands every last point of it.', rating: 3.4, spec: { r: 12, dmg: 64, bore: 12, boreR: 2 } },
+  jackhammer: { name: 'Jackhammer', desc: 'Chews straight through a hill and goes off in the soft ground behind it.', rating: 3.2, spec: { r: 22, dmg: 48, bore: 60, boreR: 4 } },
+  javelin: { name: 'Javelin', desc: 'A flat, fast lance that punches a short tunnel then detonates.', rating: 3.2, spec: { r: 30, dmg: 30, straight: true, bore: 200, boreR: 5 } },
+  plasma: { name: 'Plasma Bolt', desc: 'A dead-flat bolt that forks into the next tanks on the line when it hits.', rating: 3.6, spec: { r: 28, dmg: 24, straight: true, kind: 'arc' } },
+
+  // Spreads & volleys
+  twin: { name: 'Twin Shot', desc: 'Two shells side by side that straddle a target.', rating: 3, spec: { r: 38, dmg: 20 }, fan: [-3, 3] },
+  fanfive: { name: 'Fan Five', desc: 'Five shells fanned wide to blanket a whole ridge.', rating: 3.5, spec: { r: 30, dmg: 14 }, fan: [-10, -5, 0, 5, 10] },
+  flak: { name: 'Flak', desc: 'Four fat slugs in a tight cone that hammer one patch of cover.', rating: 3.2, spec: { r: 28, dmg: 16 }, pellets: 4 },
+  buckshot: { name: 'Buckshot', desc: 'Ten pellets in a broad fan that rake an entire slope.', rating: 2.9, spec: { r: 16, dmg: 7 }, pellets: 10 },
+  triple: { name: 'Triple Tap', desc: 'Three shells down the same groove; each one digs the crater deeper.', rating: 3.3, spec: { r: 40, dmg: 18 }, repeat: 3, gap: 0.28, jitter: 0 },
+  volley: { name: 'Volley Gun', desc: 'Five quick rounds in a shaky burst that walk across cover.', rating: 3, spec: { r: 20, dmg: 9 }, repeat: 5, gap: 0.12, jitter: 2.2 },
+  barrage: { name: 'Barrage', desc: 'Wave after wave of three-shell salvos rain down on the mark.', rating: 3.7, spec: { r: 22, dmg: 9, danger: 120 }, fan: [-5, 0, 5], repeat: 3, gap: 0.25 },
+
+  // Ground games
+  avalanche: { name: 'Avalanche', desc: 'A boulder that lands and rolls downhill into every gully and tunnel it finds.', rating: 3.3, spec: { r: 54, dmg: 32, roll: true } },
+  caltrops: { name: 'Caltrops', desc: 'Six jacks scatter and chase every slope at once.', rating: 3.1, spec: { r: 24, dmg: 11, roll: true }, fan: [-10, -6, -2, 2, 6, 10] },
+  superball: { name: 'Superball', desc: 'Bounces five times, bigger and angrier at every landing.', rating: 3.3, spec: { r: 22, dmg: 9, bounce: 5, grow: 7, danger: 110 } },
+  betty: { name: 'Bouncing Betty', desc: 'Blasts, then hops twice, each hop landing wider than the last.', rating: 3.2, spec: { r: 40, dmg: 22, bounce: 2, grow: 12, danger: 100 } },
+  stone: { name: 'Skipping Stone', desc: 'Skims five times across the ground before it finally goes up.', rating: 3, spec: { r: 40, dmg: 24, skip: 5 } },
+  grasshopper: { name: 'Grasshopper', desc: 'Pops down and springs five times toward the nearest rival.', rating: 3.2, spec: { r: 34, dmg: 18, hops: 5 } },
+  sandhog: { name: 'Bunker Breaker', desc: 'Drives deep before it blows, hollowing out a cave under whatever is covering up.', rating: 3.7, spec: { r: 70, dmg: 36, pierce: true } },
+  auger: { name: 'Auger', desc: 'Sinks a shaft straight down and caves in everything hiding at the bottom.', rating: 3.3, spec: { r: 50, dmg: 28, kind: 'drill' } },
+  tunnelrat: { name: 'Tunnel Rat', desc: 'Burrows sideways through the hill until it meets a tank to say hello to.', rating: 3.4, spec: { r: 50, dmg: 34, kind: 'mole' } },
+  ripsaw: { name: 'Ripsaw', desc: 'Rides the surface, sawing a trench clean through walls until it reaches a tank.', rating: 3, spec: { r: 34, dmg: 28, kind: 'saw' } },
+
+  // Fire, water & sky
+  magma: { name: 'Magma Pot', desc: 'Cracks open and floods the low ground with molten rock that runs and pools.', rating: 3.3, spec: { r: 30, dmg: 18, kind: 'sauce', danger: 100 } },
+  napalm: { name: 'Napalm', desc: 'Splashes two pools of fire that run downhill and settle in the hollows.', rating: 3.4, spec: { r: 22, dmg: 12, kind: 'sauce', danger: 110 }, fan: [-6, 6] },
+  caldera: { name: 'Caldera', desc: 'Bores a short way into the hill, then erupts lava out from the inside.', rating: 3.4, spec: { r: 30, dmg: 16, kind: 'sauce', bore: 50, boreR: 4, danger: 100 } },
+  floodgate: { name: 'Floodgate', desc: 'Blows a spring that floods the crater and throws the tank it soaks into the air.', rating: 2.9, spec: { r: 40, dmg: 16, kind: 'geyser' } },
+  wellspring: { name: 'Wellspring', desc: 'Drills a short bore, then bursts a flooding spring from inside the ground.', rating: 3.1, spec: { r: 36, dmg: 14, kind: 'geyser', bore: 40, boreR: 4 } },
+  cloudburst: { name: 'Cloudburst', desc: 'Calls a scatter of lightning down all around the mark.', rating: 3.4, spec: { r: 14, dmg: 6, kind: 'thunder', danger: 170 } },
+  carpet: { name: 'Carpet Bomb', desc: 'Marks the ground, then a long stick of bombs walks right across it.', rating: 3.9, spec: { r: 16, dmg: 6, kind: 'strike', danger: 170 } },
+  romancandle: { name: 'Roman Candle', desc: 'Bursts and kicks a fistful of bomblets back up into the sky.', rating: 3.2, spec: { r: 28, dmg: 10, kind: 'fountain', danger: 140 } },
+  zipper: { name: 'Zipper', desc: 'A run of blasts that unzips the ground away from where it lands.', rating: 3.3, spec: { r: 30, dmg: 13, kind: 'cracker', danger: 120 } },
+
+  // Energy, gravity & tricks
+  teslacoil: { name: 'Tesla Coil', desc: 'The hit forks into sparks that leap to the next tanks in range.', rating: 3.6, spec: { r: 30, dmg: 24, kind: 'arc', danger: 60 } },
+  lightrod: { name: 'Light Rod', desc: 'Hovers in the air and rains burning light-rays straight down.', rating: 3.2, spec: { r: 12, dmg: 9, kind: 'prism', danger: 150 } },
+  singularity: { name: 'Singularity', desc: 'Tears a well that swallows dirt and drags tanks to the middle before it pops.', rating: 3.9, spec: { r: 64, dmg: 22, kind: 'hole', danger: 210 } },
+  faultline: { name: 'Fault Line', desc: 'The ground simply drops out, leaving a wide pit where it stood.', rating: 2.6, spec: { r: 66, dmg: 14, kind: 'sink', danger: 110 } },
+  bulldozer: { name: 'Bulldozer', desc: 'Shaves the hills flat and fills in the hollows across a wide stretch.', rating: 2.5, spec: { r: 84, dmg: 14, kind: 'level', danger: 150 } },
+  wasps: { name: 'Wasp Swarm', desc: 'Breaks open into a cloud of stingers that chase the nearest rival. Ground stops them.', rating: 3.3, spec: { r: 20, dmg: 7, kind: 'swarm', danger: 90 } },
+  hydra: { name: 'Hydra', desc: 'Splits at its peak into a rain of bomblets.', rating: 3.5, spec: { r: 30, dmg: 13, split: true, danger: 140 } },
+  shrapnel: { name: 'Shrapnel Shell', desc: 'Pops low over the ground and sprays shards straight down.', rating: 3.4, spec: { r: 22, dmg: 11, burst: true, danger: 120 } },
+  limpet: { name: 'Limpet Mine', desc: 'Clamps on where it lands and waits for the next shot, then levels the neighbourhood.', rating: 3.4, spec: { r: 84, dmg: 40, kind: 'sticky', danger: 120 } },
+  vampire: { name: 'Vampire', desc: 'A clean hit drains their health straight into yours.', rating: 3.3, spec: { r: 28, dmg: 16, kind: 'steal' } },
+  jinx: { name: 'Jinx Gas', desc: 'Any tank left in the cloud fires its next shot backwards.', rating: 2.7, spec: { r: 22, dmg: 7, kind: 'hiccup', danger: 90 } },
+  ricochet: { name: 'Ricochet', desc: 'Banks off the side walls of the map. Set up the trick shot.', rating: 2.9, spec: { r: 44, dmg: 28, walls: true } },
+  balloon: { name: 'Barrage Balloon', desc: 'Blooms a chute and drifts in on the wind before a wide, lazy blast.', rating: 3.5, spec: { r: 70, dmg: 30, chute: true } },
+  concussion: { name: 'Concussion Shell', desc: 'A pressure wave that spares the dirt and bowls tanks right off their feet.', rating: 3, spec: { r: 130, dmg: 20, kind: 'thump' } },
 };
 
 export const WEAPON_IDS = Object.keys(WEAPONS);

@@ -114,10 +114,10 @@ export function Hud(): React.JSX.Element | null {
           ) : S.sandbox ? (
             <div className="sandrow">
               <button type="button" className="weapon-now" disabled={!mine} onClick={() => g.openPicker()}
-                aria-label={`Loaded weapon: ${selId ? WEAPONS[selId].name : 'none'}. Browse all 50.`}>
+                aria-label={`Loaded weapon: ${selId ? WEAPONS[selId].name : 'none'}. Browse all ${t.weapons.length}.`}>
                 <img src={iconSrc(selId || 'shell')} alt="" width={22} height={22} />
                 <span className="wn-name">{selId ? WEAPONS[selId].name : 'Pick a weapon'}</span>
-                <span className="wn-chg">Browse all 50</span>
+                <span className="wn-chg">Browse all {t.weapons.length}</span>
               </button>
               <button type="button" className="newmap" onClick={() => g.newMap()}>New map</button>
             </div>

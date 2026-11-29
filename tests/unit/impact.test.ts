@@ -36,7 +36,7 @@ function totalTaken(eng: Engine): number {
 }
 
 describe('every weapon fires end-to-end without error', () => {
-  it('all 50 weapons + encore/mystery resolve a turn cleanly', () => {
+  it('all 100 weapons + encore/mystery resolve a turn cleanly', () => {
     const failures: string[] = [];
     for (const id of WEAPON_IDS) {
       try {
