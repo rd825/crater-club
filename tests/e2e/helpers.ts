@@ -1,11 +1,21 @@
 import type { Page } from '@playwright/test';
 
-/** The FAST time-warp shim (port of tests/matches.py:6-8): rAF → 0-delay timer advancing a
- *  fake clock +50ms/frame, and setTimeout compressed 12×, so a full match finishes in seconds. */
+/** The FAST time-warp shim: rAF advances a fake clock +50ms/frame, and setTimeout is compressed
+ *  12× so a full match finishes in seconds.
+ *
+ *  rAF is driven through a MessageChannel rather than setTimeout(cb, 0): browsers clamp nested
+ *  setTimeout(0) to ~4ms, which put a hard ~4ms floor on every simulated frame regardless of how
+ *  little the frame actually computes. postMessage has no such clamp, so frames now run as fast as
+ *  the sim can step them — the single biggest e2e speedup. */
 export const FAST = `
   let ft = 0; const st = window.setTimeout.bind(window);
-  window.requestAnimationFrame = cb => st(() => { ft += 50; cb(ft); }, 0);
-  window.setTimeout = (f, ms, ...a) => st(f, (ms || 0) / 12, ...a);
+  const __q = []; const __mc = new MessageChannel();
+  __mc.port1.onmessage = () => { ft += 50; const cbs = __q.splice(0); for (let i = 0; i < cbs.length; i++) cbs[i](ft); };
+  window.requestAnimationFrame = cb => { __q.push(cb); if (__q.length === 1) __mc.port2.postMessage(0); return __q.length; };
+  // setTimeout (the AI's move/fire scheduling) is the real wall-clock cost of a match — the sim
+  // itself runs near-instant. Compress it hard; frames are fast enough that each shot still fully
+  // settles before the next tank's timer fires, so behaviour is unchanged.
+  window.setTimeout = (f, ms, ...a) => st(f, (ms || 0) / 24, ...a);
 `;
 
 export interface MatchConfigLike {
