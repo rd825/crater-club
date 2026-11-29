@@ -193,26 +193,7 @@ export class Engine {
     if (cfg.deal === 'draft' && !demo) {
       S.phase = 'draft'; this.renderDraft(); this.ui.onSync(); this.maybeAIPick();
     } else {
-      const give = (c: { id: string; by: number }, t: Tank) => { c.by = t.id; t.weapons.push(c.id); };
-      // Keep every hand playable: cap the no-damage "support" weapons (bubble, hop, dirt)
-      // per tank so a random deal can't saddle one player with a pile of them and too
-      // few ways to actually deal damage. Deal damage weapons first, support last, so the cap
-      // only ever trims the unlucky extras.
-      const supCap = Math.max(1, Math.floor(S.per / 4));
-      const supCount = (t: Tank) => { let s = 0; for (const id of t.weapons) if (isSupportWeapon(id)) s++; return s; };
-      const order = S.pool.map((_c, i) => i).sort((a, b) => (isSupportWeapon(S.pool[a].id) ? 1 : 0) - (isSupportWeapon(S.pool[b].id) ? 1 : 0));
-      for (const idx of order) {
-        const c = S.pool[idx], sup = isSupportWeapon(c.id);
-        let best: Tank | null = null;
-        for (const t of S.tanks) {
-          if (t.weapons.length >= S.per || this.holds(t, c.id) >= S.maxHold) continue;
-          if (sup && supCount(t) >= supCap) continue;
-          if (!best || t.weapons.length < best.weapons.length) best = t;
-        }
-        if (best) give(c, best);
-      }
-      // Fill any hand still short (rare: not enough damage cards in the bag to honour every cap).
-      for (const c of S.pool) if (c.by < 0) { const t = S.tanks.find((k) => k.weapons.length < S.per); if (t) give(c, t); }
+      this.dealRandom();
       this.startAim();
     }
   }
@@ -265,6 +246,72 @@ export class Engine {
   // ---- turn flow (src/c_play.js:1-108) ----
   private later(g: Game, ms: number, fn: () => void, phase?: string): void {
     this.scheduler.set(() => { if (this.S === g && g.phase === (phase || 'aim')) fn(); }, ms);
+  }
+
+  /** Random deal: hand every tank exactly `S.per` weapons from the shuffled pool while keeping the
+   *  deal fair and sensible —
+   *   (a) Fairness: the total rating ("points") of each tank's hand is kept as even across all
+   *       parties as possible (greedy longest-processing-time: biggest cards first, each to the
+   *       hand with the lowest running total).
+   *   (b) Support cap: the no-damage support weapons (bubble, hop, dirt) are capped per hand so no
+   *       one is saddled with a pile of them and too few ways to deal damage.
+   *   (c) Barrier-Be-Gone rule: a tank is never dealt `purge` (Barrier-Be-Gone) unless one of its
+   *       opponents holds a Soap Bubble — the shield it exists to strip. If a purge card has no
+   *       valid home it is left unplaced and that slot is filled with a legal damage weapon.
+   *  Deterministic (no RNG draws): a seeded pool reproduces the same hands. */
+  private dealRandom(): void {
+    const S = this.S;
+    const rating = (id: string) => WEAPONS[id].rating!;
+    const supCap = Math.max(1, Math.floor(S.per / 4));
+    const supCount = (t: Tank) => { let s = 0; for (const id of t.weapons) if (isSupportWeapon(id)) s++; return s; };
+    const totals = S.tanks.map(() => 0);
+    const give = (id: string, t: Tank) => { t.weapons.push(id); totals[t.id] += rating(id); };
+    // Barrier-Be-Gone only earns its slot if a rival can raise the shield it strips.
+    const oppHasBubble = (t: Tank) =>
+      S.tanks.some((u) => S.teamOf[u.id] !== S.teamOf[t.id] && u.weapons.includes('bubble'));
+    const canHold = (t: Tank, id: string) =>
+      t.weapons.length < S.per &&
+      this.holds(t, id) < S.maxHold &&
+      (!isSupportWeapon(id) || supCount(t) < supCap) &&
+      (id !== 'purge' || oppHasBubble(t));
+    // The eligible tank with the lowest running point total (ties: smaller hand, then seat order).
+    const lowestFor = (id: string): Tank | null => {
+      let best: Tank | null = null;
+      for (const t of S.tanks) {
+        if (!canHold(t, id)) continue;
+        if (!best || totals[t.id] < totals[best.id] ||
+            (totals[t.id] === totals[best.id] && t.weapons.length < best.weapons.length)) best = t;
+      }
+      return best;
+    };
+    // Deal order: bubbles first (so the purge rule can already see them), then every other card by
+    // rating high→low (LPT, which balances the sums well), and purge last of all.
+    const rank = (id: string) => (id === 'bubble' ? 0 : id === 'purge' ? 2 : 1);
+    const order = S.pool
+      .map((_c, i) => i)
+      .sort((a, b) => rank(S.pool[a].id) - rank(S.pool[b].id) || rating(S.pool[b].id) - rating(S.pool[a].id));
+    for (const idx of order) {
+      const c = S.pool[idx];
+      const best = lowestFor(c.id);
+      if (best) { c.by = best.id; give(c.id, best); }
+      // else: unplaced (a purge with no valid home, or a capped-out support card) — the fill below
+      // tops that hand up with a legal substitute instead, so no rule is ever violated.
+    }
+    // Fill any still-open slot: repeatedly give the lowest-total short hand the legal non-support,
+    // non-purge weapon whose rating pulls its total closest to the richest hand's, keeping it fair.
+    for (;;) {
+      let t: Tank | null = null;
+      for (const k of S.tanks) if (k.weapons.length < S.per && (!t || totals[k.id] < totals[t.id])) t = k;
+      if (!t) break;
+      const target = Math.max(...totals);
+      let pick = 'shell', bestGap = Infinity;
+      for (const id of WEAPON_IDS) {
+        if (id === 'purge' || isSupportWeapon(id) || this.holds(t, id) >= S.maxHold) continue;
+        const gap = Math.abs(target - (totals[t.id] + rating(id)));
+        if (gap < bestGap) { bestGap = gap; pick = id; }
+      }
+      give(pick, t);
+    }
   }
 
   /** A fresh hand of `n` weapons with at most ~a quarter being no-damage support weapons, so a
