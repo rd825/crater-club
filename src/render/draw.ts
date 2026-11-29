@@ -190,7 +190,7 @@ export class Renderer {
     ctx.globalAlpha = 1;
 
     for (const p of S.projs) {
-      const c = p.seek ? '#ffe14a' : eng.colorOf(p.owner), tl = p.trail!, n = tl.length >> 1;
+      const c = p.tint || (p.seek ? '#ffe14a' : eng.colorOf(p.owner)), tl = p.trail!, n = tl.length >> 1;
       const rad = p.seek ? 2.6 : p.tracer ? 3 : clamp(2.4 + (p.r || 20) / 22, 3.2, 7.5), fade = p.ghost ? 0.45 : 1;
       ctx.strokeStyle = c; ctx.lineCap = 'round';
       if (p.ghost) ctx.setLineDash([3, 5]);
@@ -220,6 +220,31 @@ export class Renderer {
       ctx.lineWidth = 5; ctx.globalAlpha = (1 - b.t) * 0.5; ctx.stroke();
       ctx.globalCompositeOperation = 'source-over';
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.globalAlpha = 1 - b.t; ctx.stroke();
+    }
+    // Status overlays — every applied effect is shown on the tank it hit.
+    for (const t of S.tanks) {
+      if (t.dead) continue;
+      // Danger Rope: a live electrified rope reeling the tank toward whoever fired it.
+      if (t.tetherFrom != null && S.tanks[t.tetherFrom] && !S.tanks[t.tetherFrom].dead) {
+        const a = S.tanks[t.tetherFrom]; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(a.x, a.y - 10);
+        for (let i = 1; i < 8; i++) { const k = i / 8; ctx.lineTo(a.x + (t.x - a.x) * k + Math.sin(T * 30 + i) * 4, a.y - 10 + (t.y - 7 - (a.y - 10)) * k + Math.cos(T * 26 + i * 2) * 4); }
+        ctx.lineTo(t.x, t.y - 7);
+        ctx.strokeStyle = '#2a2233'; ctx.lineWidth = 4.5; ctx.stroke();
+        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.6; ctx.strokeStyle = '#8fd0ff'; ctx.lineWidth = 5; ctx.stroke(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+        ctx.strokeStyle = '#eaf6ff'; ctx.lineWidth = 1.6; ctx.stroke(); ctx.lineCap = 'butt';
+      }
+      // Magnablobs / Snow Cone: blue goo clinging to a glued tank.
+      if (t.rooted && t.rooted > 0) {
+        ctx.fillStyle = 'rgba(127,208,255,.75)';
+        for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.2832 + T; ctx.beginPath(); ctx.arc(t.x + Math.cos(a) * 9, t.y - 5 + Math.sin(a) * 5.5, 3.3, 0, 6.2832); ctx.fill(); }
+        ctx.globalAlpha = 0.85; ctx.strokeStyle = '#bfe8ff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(t.x, t.y - 5, 12, 8, 0, 0, 6.2832); ctx.stroke(); ctx.globalAlpha = 1;
+      }
+      // Barrier-Be-Gone: flames on a burning tank.
+      if (t.burning && t.burning > 0) {
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 3; i++) { const fx = t.x + (i - 1) * 6, fy = t.y - 12 - Math.abs(Math.sin(T * 11 + i * 2)) * 7; ctx.globalAlpha = 0.6; ctx.drawImage(sp.glow, fx - 8, fy - 11, 16, 18); }
+        ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+      }
     }
     for (const b of S.booms) {
       const k = b.t, e = 1 - (1 - k) * (1 - k), rad = b.r * (0.35 + 0.75 * e);
