@@ -126,6 +126,7 @@ export interface Projectile extends WeaponSpec {
   rollT?: number;
   rv?: number;
   rollDist?: number; // total distance rolled so far (Bumper Bowling momentum)
+  rot?: number; // visual spin angle (radians), integrated from actual motion for spinning flight icons
   moling?: boolean;
   moleT?: number;
   dir?: number;

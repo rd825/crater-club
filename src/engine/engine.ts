@@ -639,6 +639,9 @@ export class Engine {
     if (pvy < 0 && p.vy >= 0) { if (spec.boom) p.vx = -p.vx; if (spec.plumb) p.vx = 0; }
     if (spec.chute && p.vy > 0) { if (p.vy > 75) p.vy = 75; p.vx += wind * 2 * DT; p.vx *= 1 - 0.8 * DT; }
     p.x += p.vx * DT; p.y += p.vy * DT;
+    // Spin reflects the actual flight: faster as the shot speeds up (gravity), in the travel
+    // direction, reversing whenever the horizontal velocity flips (a bounce or a boomerang's turn).
+    p.rot = (p.rot || 0) + Math.sign(p.vx || 1) * Math.hypot(p.vx, p.vy) * DT / 50;
     if (spec.walls) { if (p.x < 0 && p.vx < 0) { p.x = -p.x; p.vx *= -0.9; } else if (p.x > this.W && p.vx > 0) { p.x = 2 * this.W - p.x; p.vx *= -0.9; } if (p.y < 0 && p.vy < 0) { p.y = -p.y; p.vy *= -0.9; } } // bounce off side walls AND the ceiling
     if (spec.warp) { if (p.x < 0 || p.x > this.W) { p.x = (p.x + this.W) % this.W; if (p.trail) p.trail.length = 0; } } // Warp Missiles: wrap the screen edges
   }
@@ -740,6 +743,7 @@ export class Engine {
     const nx = p.x + p.rv * DT, dir = Math.sign(p.rv) || 1;
     if (nx < 2 || nx > W - 3) { p.dead = true; return; }
     if (this.solidAt(nx + dir * 4, p.y - 7)) p.rv *= -0.4; else { p.rollDist = (p.rollDist || 0) + Math.abs(nx - p.x); p.x = nx; }
+    p.rot = (p.rot || 0) + (p.rv || 0) * DT / 14; // roll without slipping: spin tracks ground speed, reverses on a bounce
     // Bumper Bowling (rollpow): the farther it has rolled — building momentum down hills — the harder
     // it hits, from 0.45× at a dud roll up to 2.4× after a long descent.
     const dmg = p.rollpow ? Math.round(p.dmg * clamp(0.45 + (p.rollDist || 0) / 240, 0.45, 2.4)) : p.dmg;
@@ -755,6 +759,7 @@ export class Engine {
   private moleStep(p: Projectile): void {
     const DT = 1 / 120, S = this.S, W = this.W;
     const saw = p.kind === 'saw';
+    if (saw) p.rot = (p.rot || 0) + (p.dir || 1) * DT * 22; // the blade whirs in its travel direction
     p.moleT = (p.moleT || 0) + DT; p.x += (p.dir || 1) * (saw ? 200 : 230) * DT;
     if (p.x < 3 || p.x > W - 4) { p.dead = true; return; }
     if (saw) {

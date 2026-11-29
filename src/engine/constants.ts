@@ -7,7 +7,7 @@ export const DT = 1 / 120; // fixed simulation timestep (seconds)
 // wall-clock turn/AI pauses proportionally faster, uniformly, so nothing feels out of sync.
 // Kept mild so it reads as "snappier", not "sped-up". Physics per tick is unchanged (still DT),
 // so seeded matches stay deterministic — only the real-time → sim-time mapping shifts.
-export const GAME_SPEED = 1.15;
+export const GAME_SPEED = 1.075;
 export const REF = 1200; // reference world width
 export const CELL = 2; // pixels per ground cell
 export const MAXP = 8; // maximum players

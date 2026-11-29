@@ -249,7 +249,7 @@ export class Renderer {
           // rest upright (a rocket or bomb tumbling after firing looks wrong). Pointing is a steady
           // per-frame orientation, not motion, so it's kept even under reduced-motion.
           if (fo.base != null) ctx.rotate(ang - fo.base);
-          else if (fo.spin && !reduced) ctx.rotate(T * 2.4 * Math.sign(p.vx || 1));
+          else if (fo.spin && !reduced) ctx.rotate(p.rot ?? T * 2.4 * Math.sign(p.vx || 1)); // physics-driven spin (rolls/bounces/gravity); constant fallback
           ctx.drawImage(chip, -isz / 2, -isz / 2, isz, isz);
           ctx.restore();
         } else {
