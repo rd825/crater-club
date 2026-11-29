@@ -536,9 +536,9 @@ export class Engine {
   }
 
   // ---- firing & projectiles (src/c_play.js:134-202) ----
-  private launch(t: Tank, ang: number, pw: number, spec: WeaponSpec): Projectile {
+  private launch(t: Tank, ang: number, pw: number, spec: WeaponSpec, id?: string): Projectile {
     const a = (ang * Math.PI) / 180, sp = spec.straight ? 900 : pw * this.S.vel;
-    const p = Object.assign({ x: t.x + Math.cos(a) * 18, y: t.y - 12 - Math.sin(a) * 18, vx: Math.cos(a) * sp, vy: -Math.sin(a) * sp, owner: t.id, age: 0, startX: t.x, trail: [] as number[] }, spec) as Projectile;
+    const p = Object.assign({ x: t.x + Math.cos(a) * 18, y: t.y - 12 - Math.sin(a) * 18, vx: Math.cos(a) * sp, vy: -Math.sin(a) * sp, owner: t.id, age: 0, startX: t.x, trail: [] as number[], wid: id }, spec) as Projectile;
     // Bumper Bowling (overcharge): damage scales with the power the shot was fired at.
     if (p.charge) p.dmg = Math.round(spec.dmg * clamp(pw / 55, 0.45, 2.2));
     return p;
@@ -584,13 +584,13 @@ export class Engine {
         const j = off + (first ? 0 : this.rand(-1, 1) * (w.jitter || 0));
         const ma = ((t.angle + j) * Math.PI) / 180, mx = t.x + Math.cos(ma) * 24, my = t.y - 12.5 - Math.sin(ma) * 24;
         S.booms.push({ x: mx, y: my, r: 12, t: 0.3, c: '#fff1c4', soft: true }); this.smokePuff(mx, my, 9, false); t.recoil = 1;
-        if (w.fan) w.fan.forEach((o) => this.spawn(this.launch(t, t.angle + j + o, t.power, sp), first && o === w.fan![w.fan!.length >> 1]));
-        else if (w.pellets) for (let i = 0; i < w.pellets; i++) this.spawn(this.launch(t, t.angle + j + (i ? this.rand(-5, 5) : 0), t.power * (i ? this.rand(0.94, 1.06) : 1), sp), i === 0);
+        if (w.fan) w.fan.forEach((o) => this.spawn(this.launch(t, t.angle + j + o, t.power, sp, id), first && o === w.fan![w.fan!.length >> 1]));
+        else if (w.pellets) for (let i = 0; i < w.pellets; i++) this.spawn(this.launch(t, t.angle + j + (i ? this.rand(-5, 5) : 0), t.power * (i ? this.rand(0.94, 1.06) : 1), sp, id), i === 0);
         else if (sp.line) {
           // Flying Wall: a line of shells launched in formation, offset across the line of fire.
           const a = ((t.angle + j) * Math.PI) / 180, px = Math.sin(a), py = Math.cos(a);
-          for (let i = 0; i < sp.line; i++) { const o2 = (i - (sp.line - 1) / 2) * 15, pr = this.launch(t, t.angle + j, t.power, sp); pr.x += px * o2; pr.y += py * o2; this.spawn(pr, i === (sp.line >> 1)); }
-        } else this.spawn(this.launch(t, t.angle + j, t.power, sp), first);
+          for (let i = 0; i < sp.line; i++) { const o2 = (i - (sp.line - 1) / 2) * 15, pr = this.launch(t, t.angle + j, t.power, sp, id); pr.x += px * o2; pr.y += py * o2; this.spawn(pr, i === (sp.line >> 1)); }
+        } else this.spawn(this.launch(t, t.angle + j, t.power, sp, id), first);
         this.audio.fire();
       };
       shoot(true);
