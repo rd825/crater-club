@@ -8,7 +8,7 @@
 
 import {
   H, REF, CELL, SIZES, ARSENAL, SEATS, HAZ, WATERC, LAVAC, AMIN, AMAX, GAME_SPEED,
-  AIR, DIRT, LOOSE, WATER, LAVA, TURF, BUILT, ROCK, STONE, SOLID,
+  AIR, DIRT, LOOSE, WATER, LAVA, TURF, BUILT, ROCK, STONE, ICE, SOLID,
   OOB, GROUND, LIQ, type PlayerType,
 } from './constants.ts';
 import { clamp, lerp, listNames } from './math.ts';
@@ -332,7 +332,11 @@ export class Engine {
     S.phase = 'aim'; S.settleT = 0; S.aiPlan = null; this.armed = false; this.preview = null;
     const t = this.cur(); t.fuel = 2; // usedShapes is NOT reset here — shaping is capped per match, not per turn
     // Fire damage-over-time (Barrier-Be-Gone / charged residue) bites at the start of the victim's turn.
-    if (t.burning && t.burning > 0 && !t.dead) { t.burning--; this.hurt(t, 8, -1); this.smokePuff(t.x, t.y - 12, 10, true); this.audio.sizzle(); }
+    if (t.burning && t.burning > 0 && !t.dead) {
+      // Rain puts fires out; otherwise the burn bites for 8 and ticks down.
+      if (S.precip === 'rain') { t.burning = 0; this.floatText(t, 'doused', '#9fd4f0'); this.smokePuff(t.x, t.y - 12, 10, true); }
+      else { t.burning--; this.hurt(t, 8, -1); this.smokePuff(t.x, t.y - 12, 10, true); this.audio.sizzle(); }
+    }
     if (S.health && !t.weapons.length) { t.weapons = this.dealArsenal(ARSENAL); t.sel = 0; this.floatText(t, 'resupplied', t.color); }
     t.sel = clamp(t.sel, 0, Math.max(0, t.weapons.length - 1));
     S.banner = S.sandbox ? (S.shotDmg > 0 ? { text: S.shotDmg + ' damage', t: 0, c: t.color } : null) : { text: t.isAI ? t.name + ' takes aim' : t.name + "'s turn", t: 0, c: t.color };
@@ -380,6 +384,22 @@ export class Engine {
     if (w === 'meteors' && this.rnd() < 0.55) {
       const n = 1 + ((this.rnd() * 3) | 0);
       for (let i = 0; i < n; i++) this.after(i * 0.25, () => this.spawn({ x: this.rand(80, W - 80), y: -30, vx: this.rand(-130, 130), vy: this.rand(160, 240), owner: -1, age: 1, r: 36, dmg: 18 }));
+      return true;
+    }
+    if (w === 'snow') {
+      const g = this.G.g, cols = this.G.cols, rows = this.G.rows;
+      // Freeze the exposed surface of standing water into a solid ice crust (a couple of cells deep
+      // per turn, so lakes crust over the course of a match). Lava nearby thaws ice back to water.
+      for (let c = 0; c < cols; c++) {
+        let r = 0; while (r < rows && !SOLID[g[r * cols + c]] && g[r * cols + c] !== WATER && g[r * cols + c] !== ICE && g[r * cols + c] !== LAVA) r++;
+        const i = r * cols + c;
+        if (r < rows && g[i] === WATER) for (let k = 0; k < 2 && r + k < rows && g[(r + k) * cols + c] === WATER; k++) g[(r + k) * cols + c] = ICE;
+        else if (r < rows && g[i] === ICE) { const near = (c > 0 && g[i - 1] === LAVA) || (c < cols - 1 && g[i + 1] === LAVA) || (r > 0 && g[i - cols] === LAVA) || (r < rows - 1 && g[i + cols] === LAVA); if (near) g[i] = WATER; }
+      }
+      // A little loose snow drifts down and piles into the dips (shows as white drifts; can bury a
+      // tank that sits in a low spot too long).
+      for (let i = 0; i < 12; i++) { const x = this.rand(2, W - 2); this.deposit(x, Math.max(2, this.surfaceY(x) - 4), LOOSE); }
+      grid.touch(this.G, 0, 0, cols - 1, rows - 1);
       return true;
     }
     return false;
@@ -844,8 +864,8 @@ export class Engine {
       }
       case 'sauce': {
         boom();
-        const n = S.precip === 'rain' ? 80 : 140;
-        for (let i = 0; i < n; i++) S.bits.push({ x: x + this.rand(-6, 6), y: y - 6 - this.rand(0, 10), vx: this.rand(-110, 110), vy: -this.rand(60, 240), t: LAVA });
+        const n = S.precip === 'rain' ? 110 : 200;
+        for (let i = 0; i < n; i++) S.bits.push({ x: x + this.rand(-8, 8), y: y - 6 - this.rand(0, 10), vx: this.rand(-130, 130), vy: -this.rand(60, 260), t: LAVA });
         this.audio.sizzle();
         break;
       }
@@ -1180,6 +1200,8 @@ export class Engine {
 
   private explode(x: number, y: number, r: number, dmg: number, owner: number, noCarve?: boolean): void {
     const S = this.S;
+    // Rain: wet ground absorbs the shock, so blasts carve and reach less.
+    if (S.precip === 'rain' && r > 0) r = Math.max(1, Math.round(r * 0.82));
     const wet = this.liquidAt(x, y) || this.liquidAt(x, y + 4);
     if (!noCarve) this.carve(x, y, r, 0.3, r >= 20);
     if (dmg > 0) for (const k of S.live) {
@@ -1230,12 +1252,14 @@ export class Engine {
   }
   tiltOf(t: Tank): number { return this.isBuried(t) || t.afloat || t.falling ? 0 : clamp(Math.atan2(this.solidBelow(t.x + 9, t.y - 9) - this.solidBelow(t.x - 9, t.y - 9), 18), -0.6, 0.6); }
   inLava(t: Tank): boolean { for (const dx of [-9, 0, 9]) for (const dy of [-3, 1]) if (this.cellAt(clamp(t.x + dx, 0, this.W - 1), t.y + dy) === LAVA) return true; return false; }
+  /** Standing close to a lava pool (but not in it) — radiant heat still scorches. */
+  nearLava(t: Tank): boolean { for (const dx of [-20, -15, 15, 20]) for (const dy of [-8, -2, 4]) if (this.cellAt(clamp(t.x + dx, 0, this.W - 1), t.y + dy) === LAVA) return true; return false; }
   inGoo(t: Tank): boolean { for (const g of this.S.goos) if (Math.abs(t.x - g.x) < g.r && t.y > g.y - 24 && t.y < g.y + 34) return true; return false; }
   startMove(t: Tank, dir: number): boolean {
     const S = this.S;
     if ((t.fuel <= 0 && !S.sandbox) || t.moveLeft > 0 || this.isBuried(t) || (!!t.rooted && t.rooted > 0)) return false;
     if (!S.sandbox) t.fuel--;
-    t.moveLeft = 40; t.moveDir = dir;
+    t.moveLeft = S.env.weather === 'snow' ? 26 : 40; t.moveDir = dir; // deep snow bogs the treads
     for (const k of S.tanks) k.rangeN = 0;
     S.traces[t.id] = null;
     return true;
@@ -1268,9 +1292,11 @@ export class Engine {
       t.y = Math.min(g, t.y + t.vy * DT); t.falling = true; t.fallT += DT;
     } else {
       // Fall damage: a hard landing hurts, scaled by impact speed. The 360 px/s floor spares the
-      // small drops of ordinary cratering; real throws and cliff falls land well above it.
-      if (t.falling && t.vy > 360) {
-        this.hurt(t, clamp(Math.round((t.vy - 360) * 0.11), 1, 42), t.thrownBy ?? -1);
+      // small drops of ordinary cratering; real throws and cliff falls land well above it. Deep snow
+      // cushions the landing — a higher floor and a gentler scale.
+      const fdFloor = S.env.weather === 'snow' ? 480 : 360, fdScale = S.env.weather === 'snow' ? 0.07 : 0.11;
+      if (t.falling && t.vy > fdFloor) {
+        this.hurt(t, clamp(Math.round((t.vy - fdFloor) * fdScale), 1, 42), t.thrownBy ?? -1);
         this.smokePuff(t.x, t.y - 6, 14, false); S.shake = Math.min(18, S.shake + 5); this.audio.thud();
       }
       if (g < t.y) t.y = g; t.vy = 0; t.vx = 0; t.falling = false; t.fallT = 0; t.thrownBy = undefined;
@@ -1473,7 +1499,7 @@ export class Engine {
     for (const t of S.tanks) this.stepTank(t);
     if (this.G.act && S.tickN % 3 === 0) this.burySlides();
     if (S.tickN % 30 === 0) S.props = S.props.filter((p) => this.solidAt(p.x, p.y0 + 2));
-    if (S.precip === 'rain' && S.tickN % (S.env.weather === 'storm' ? 10 : 20) === 0 && S.bits.length < 1400) S.bits.push({ x: this.rand(4, W - 4), y: 1, vx: S.wind * 1.5, vy: 430, t: WATER, rain: true });
+    if (S.precip === 'rain' && S.tickN % (S.env.weather === 'storm' ? 6 : 12) === 0 && S.bits.length < 1600) for (let i = 0; i < 2; i++) S.bits.push({ x: this.rand(4, W - 4), y: 1, vx: S.wind * 1.5, vy: 430, t: WATER, rain: true });
     if (S.phase === 'flight') {
       const busy = S.projs.length || S.events.length || S.holes.length || S.tanks.some((k) => (k.falling && k.fallT > 0.15) || k.moveLeft > 0) || S.bits.some((b) => !b.rain);
       if (busy) { S.settleT = 0; S.flowT = 0; }
@@ -1486,6 +1512,7 @@ export class Engine {
         else if (!S.burnDone) {
           S.burnDone = true; const k = this.cur();
           if (!k.dead && this.inLava(k)) { this.hurt(k, 16, -1); this.smokePuff(k.x, k.y - 12, 12, true); this.audio.sizzle(); S.settleT = 0.2; }
+          else if (!k.dead && this.nearLava(k)) { this.hurt(k, 7, -1); this.floatText(k, 'scorched', '#ff9a3d'); this.smokePuff(k.x, k.y - 12, 10, true); this.audio.sizzle(); S.settleT = 0.2; }
           else if (!k.dead && this.inGoo(k)) { this.hurt(k, 12, -1); this.smokePuff(k.x, k.y - 12, 12, true); this.floatText(k, 'irradiated', '#9be86a'); this.audio.sizzle(); S.settleT = 0.2; }
           else this.endTurn();
         } else this.endTurn();

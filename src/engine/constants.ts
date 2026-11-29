@@ -37,11 +37,12 @@ export const LAVA = 5;
 export const TURF = 6;
 export const BUILT = 7;
 export const STONE = 8;
+export const ICE = 9; // frozen water (forms in snow); solid and standable until it thaws
 
 // SOLID[t] === 1 for materials a tank stands on / a projectile hits as GROUND.
 // Note LOOSE (falling dirt) is solid; WATER and LAVA are not.
 export const SOLID = new Uint8Array(16);
-for (const t of [DIRT, ROCK, LOOSE, TURF, BUILT, STONE]) SOLID[t] = 1;
+for (const t of [DIRT, ROCK, LOOSE, TURF, BUILT, STONE, ICE]) SOLID[t] = 1;
 
 export const notSolid = (t: number): boolean => !SOLID[t];
 export const isLiquid = (t: number): boolean => t === WATER || t === LAVA;
@@ -62,6 +63,7 @@ export const SEATS = [
 export const HAZ = '#fff2b8'; // hazard (owner = -1) color
 export const WATERC = '#9fd4f0';
 export const LAVAC = '#ff9a3d';
+export const ICEC = '#cfeefb';
 export const INK = '#120d1c';
 
 // Player types available on the setup screen.
