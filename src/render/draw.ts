@@ -62,6 +62,7 @@ export class Renderer {
     const tilt = eng.tiltOf(t);
     if (!afloat && !t.falling) { ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(t.x, t.y + 1.5, 18, 3.4, tilt, 0, 6.2832); ctx.fill(); }
     ctx.save(); ctx.translate(t.x, t.y + (afloat && !reduced ? Math.sin(S.time * 2 + t.id) * 1.2 : 0));
+    if (t.spin) ctx.rotate(t.spin); // Backflip: tumbling through the air
     if (!dead) {
       ctx.save(); ctx.translate(0, -12.5); ctx.rotate((-t.angle * Math.PI) / 180);
       const rc = -(t.recoil || 0) * 5;
@@ -186,6 +187,17 @@ export class Renderer {
       ctx.fillStyle = b.t === WATER ? WATERC : b.t === 5 ? LAVAC : pal.dust; ctx.fillRect(b.x - 1.3, b.y - 1.3, 2.8, 2.8);
     }
 
+    // Gamma Goo: a glowing radioactive green puddle (distinct from orange lava).
+    for (const q of S.goos) {
+      const a = Math.min(1, q.turns / 2);
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.4 * a; ctx.drawImage(sp.glow, q.x - q.r, q.y - q.r * 0.6 - 6, q.r * 2, q.r * 1.1); ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 0.82 * a; ctx.fillStyle = '#4fae2f'; ctx.beginPath(); ctx.moveTo(q.x - q.r, q.y + 7);
+      for (let i = 0; i <= 12; i++) { const px = q.x - q.r + (q.r * 2 * i) / 12; ctx.lineTo(px, q.y + Math.sin(T * 3 + i * 0.9) * 2 - 2); }
+      ctx.lineTo(q.x + q.r, q.y + 7); ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = a; ctx.fillStyle = '#bdf581';
+      for (let i = 0; i < 4; i++) { const bx = q.x + Math.sin(T * 2 + i * 1.7) * q.r * 0.6; ctx.beginPath(); ctx.arc(bx, q.y - 1 + Math.cos(T * 3 + i) * 1.6, 1.8, 0, 6.2832); ctx.fill(); }
+      ctx.globalAlpha = 1;
+    }
     for (const q of S.puffs) { ctx.globalAlpha = (1 - q.t / q.life) * (q.dark ? 0.55 : 0.4); ctx.drawImage(q.dark ? sp.soot : sp.puff, q.x - q.r * 1.3, q.y - q.r * 0.85, q.r * 2.6, q.r * 1.7); }
     ctx.globalAlpha = 1;
 
@@ -196,7 +208,7 @@ export class Renderer {
       if (p.ghost) ctx.setLineDash([3, 5]);
       for (let i = 1; i < n; i++) { const k = i / n; ctx.globalAlpha = k * 0.6 * fade; ctx.lineWidth = rad * 0.9 * k + 0.4; ctx.beginPath(); ctx.moveTo(tl[2 * i - 2], tl[2 * i - 1]); ctx.lineTo(tl[2 * i], tl[2 * i + 1]); ctx.stroke(); }
       ctx.setLineDash([]); ctx.lineCap = 'butt';
-      if (!p.tracer) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.6 * fade; ctx.drawImage(sp.glow, p.x - rad * 3.4, p.y - rad * 3.4, rad * 6.8, rad * 6.8); ctx.globalCompositeOperation = 'source-over'; }
+      if (!p.tracer && !p.tint) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.6 * fade; ctx.drawImage(sp.glow, p.x - rad * 3.4, p.y - rad * 3.4, rad * 6.8, rad * 6.8); ctx.globalCompositeOperation = 'source-over'; }
       ctx.globalAlpha = fade;
       if (p.chute && p.vy > 0) {
         ctx.strokeStyle = '#f7ead9'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(p.x - 14, p.y - 20); ctx.lineTo(p.x, p.y); ctx.lineTo(p.x + 14, p.y - 20); ctx.stroke();
@@ -206,9 +218,27 @@ export class Renderer {
         ctx.strokeStyle = '#f7ead9'; ctx.lineWidth = 1.8;
         for (let j = 0; j < 8; j++) { const a = T * 22 * (p.dir || 1) + j * 0.785; ctx.beginPath(); ctx.moveTo(p.x + Math.cos(a) * 6, p.y + Math.sin(a) * 6); ctx.lineTo(p.x + Math.cos(a + 0.5) * 11, p.y + Math.sin(a + 0.5) * 11); ctx.stroke(); }
       }
-      ctx.fillStyle = p.seek ? '#2a2206' : '#fff6df'; ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, 6.2832); ctx.fill();
-      ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(p.x - rad * 0.3, p.y - rad * 0.3, rad * 0.3, 0, 6.2832); ctx.fill();
+      // Give projectiles a shape that reads as what they are — not every weapon is a round shot.
+      const ang = Math.atan2(p.vy || 0.0001, p.vx || 0.0001);
+      if (p.tint) { // Sticks & Stones: a tumbling boulder
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(T * 4 * Math.sign(p.rv || p.vx || 1));
+        ctx.fillStyle = p.tint; ctx.strokeStyle = INK; ctx.lineWidth = 1.4; ctx.beginPath();
+        const rr = rad + 1.8; for (let a = 0; a < 7; a++) { const aa = (a / 7) * 6.2832, rj = rr * (0.74 + ((a * 53) % 11) / 24); if (a === 0) ctx.moveTo(Math.cos(aa) * rj, Math.sin(aa) * rj); else ctx.lineTo(Math.cos(aa) * rj, Math.sin(aa) * rj); }
+        ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.beginPath(); ctx.arc(-rad * 0.3, -rad * 0.3, rad * 0.5, 0, 6.2832); ctx.fill(); ctx.restore();
+      } else if (p.kind === 'worm') { // Worms: a segmented green crawler
+        ctx.fillStyle = '#9be86a'; ctx.strokeStyle = INK; ctx.lineWidth = 1.2;
+        for (let s = 3; s >= 0; s--) { const wx = p.x - Math.cos(ang) * s * 3.4, wy = p.y - Math.sin(ang) * s * 3.4 + Math.sin(T * 20 + s) * 2.2; ctx.beginPath(); ctx.arc(wx, wy, rad - s * 0.5, 0, 6.2832); ctx.fill(); ctx.stroke(); }
+      } else if (p.beam) { // Energy weapons: a bright diamond bolt
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang); ctx.fillStyle = '#eef8ff'; ctx.beginPath(); ctx.moveTo(rad * 1.7, 0); ctx.lineTo(0, rad * 0.95); ctx.lineTo(-rad * 1.3, 0); ctx.lineTo(0, -rad * 0.95); ctx.closePath(); ctx.fill(); ctx.restore();
+      } else if (p.straight && (p.bore || 0) > 0) { // Nail Gun / spikes: a steel nail
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang); ctx.strokeStyle = '#d8dde6'; ctx.lineCap = 'round'; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(5, 0); ctx.stroke(); ctx.fillStyle = '#f0f3f8'; ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(2, -2.6); ctx.lineTo(2, 2.6); ctx.closePath(); ctx.fill(); ctx.lineCap = 'butt'; ctx.restore();
+      } else if (p.homing && !p.seek) { // Guided shots: a finned missile pointing where it flies
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang); ctx.fillStyle = c; ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(rad * 1.9, 0); ctx.lineTo(-rad, rad * 0.85); ctx.lineTo(-rad * 0.5, 0); ctx.lineTo(-rad, -rad * 0.85); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#fff6df'; ctx.beginPath(); ctx.arc(rad * 0.4, 0, rad * 0.4, 0, 6.2832); ctx.fill(); ctx.restore();
+      } else {
+        ctx.fillStyle = p.seek ? '#2a2206' : '#fff6df'; ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, 6.2832); ctx.fill();
+        ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(p.x - rad * 0.3, p.y - rad * 0.3, rad * 0.3, 0, 6.2832); ctx.fill();
+      }
       ctx.globalAlpha = 1;
       if (p.y < -6 && p.x > 0 && p.x < W) { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(p.x, 4); ctx.lineTo(p.x - 6, 14); ctx.lineTo(p.x + 6, 14); ctx.closePath(); ctx.fill(); }
     }

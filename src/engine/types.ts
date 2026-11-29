@@ -92,6 +92,8 @@ export interface Tank {
   burning?: number;
   /** While being dragged by Danger Rope: the id of the tank reeling it in (drawn as a live rope). */
   tetherFrom?: number;
+  /** Visual-only body rotation (radians) while flipping through the air after a Backflip. */
+  spin?: number;
   pending: string | null;
   recoil: number;
   /** Which ground-shaping tools this tank has already spent this match (each tool is once per match). */
@@ -206,6 +208,13 @@ export interface Smoke {
   turns: number;
   puffs: { dx: number; dy: number; w: number; h: number }[];
 }
+/** A Gamma Goo puddle: a radioactive green pool that burns a tank ending its turn in it. */
+export interface Goo {
+  x: number;
+  y: number;
+  r: number;
+  turns: number;
+}
 export interface Prop {
   x: number;
   y0: number;
@@ -287,6 +296,7 @@ export interface Game {
   holes: Hole[];
   bombs: Bomb[];
   smokes: Smoke[];
+  goos: Goo[];
   puffs: Puff[];
   bits: Bit[];
   sources: LiquidSource[];
