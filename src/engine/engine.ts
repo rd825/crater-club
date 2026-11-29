@@ -528,7 +528,7 @@ export class Engine {
     if (sp.self === 'bubble') {
       t.shield = 1; S.booms.push({ x: t.x, y: t.y - 8, r: 26, t: 0, c: '#bfe8ff', soft: true }); this.audio.pop();
     } else if (this.selfAction(t, sp)) {
-      // A firer-centric weapon (relocate / rampart / bridge) handled its own effect; no volley.
+      // Rampart handled its own effect (raise a wall in place); no projectile volley.
     } else {
       if (sp.rise) this.raiseFirer(t); // Upheaval: climb out of cover before the beam
       const shoot = (first: boolean) => {
@@ -562,35 +562,16 @@ export class Engine {
     t.y = r0 * CELL; t.vy = 0; t.falling = false; this.debris(t.x, t.y + 24, 36, S.pal.dust);
   }
 
-  /** Firer-centric weapons (relocate your own tank, or raise a wall around it). Returns true
-   *  when it fully handled the shot, so `fire` skips the normal projectile volley. */
+  /** Rampart: raise a wall and climb onto it, in place (the one firer-centric weapon left — the
+   *  "move my tank elsewhere" weapons were cut). Returns true when it handled the shot. */
   private selfAction(t: Tank, sp: WeaponSpec): boolean {
-    const S = this.S, W = this.W;
-    const land = (nx: number) => { nx = clamp(nx, 20, W - 20); this.carve(nx, this.surfaceY(nx) - 8, 14, 0); t.x = nx; t.y = this.surfaceY(nx); t.vy = 0; t.falling = false; };
-    const settle = () => { S.booms.push({ x: t.x, y: t.y - 7, r: 26, t: 0, c: t.color, soft: true }); for (const k of S.tanks) k.rangeN = 0; S.traces[t.id] = null; this.audio.pop(); };
-    if (sp.kind === 'relocate') {
-      const d = this.facing(t);
-      if (sp.mv === 'dash') {
-        for (const k of S.live) if (k !== t && !this.sameTeam(k.id, t.id) && Math.abs(k.x - t.x) < 200 && Math.sign(k.x - t.x) === d) this.hurt(k, sp.dmg, t.id);
-        for (let s = 0; s <= 200; s += 8) this.carve(t.x + d * s, this.surfaceY(clamp(t.x + d * s, 0, W - 1)) - 6, 10, 0.1);
-        land(t.x + d * 200);
-      } else if (sp.mv === 'leap') {
-        const r = this.simShot(t, t.angle, t.power, { r: 0, dmg: 0 }); land(r ? r.x : t.x + d * 160);
-      } else if (sp.mv === 'retreat') {
-        land(t.x < W / 2 ? W - 40 : 40);
-      } else if (sp.mv === 'flyby') {
-        const dest = clamp(t.x + d * 220, 20, W - 20), bx = (t.x + dest) / 2;
-        this.spawn({ x: bx, y: Math.max(20, this.surfaceY(bx) - 180), vx: 0, vy: 120, owner: t.id, age: 1, r: sp.r, dmg: sp.dmg });
-        land(dest);
-      }
-      settle(); return true;
-    }
-    if (sp.kind === 'build' && sp.bd === 'rampart') { this.raiseFirer(t); for (const b of this.wallBoxes(t)) this.fillCells(b[0], b[1], b[2], b[3], BUILT, grid.notSolid); settle(); return true; }
-    if (sp.kind === 'build' && sp.bd === 'bridge') {
-      const d = this.facing(t), x1 = clamp(t.x + d * 170, 20, W - 20);
-      this.fillCells(Math.min(t.x, x1), t.y, Math.max(t.x, x1), t.y + 6, BUILT, grid.notSolid);
-      grid.touch(this.G, ((Math.min(t.x, x1) - 2) / CELL) | 0, ((t.y - 2) / CELL) | 0, ((Math.max(t.x, x1) + 2) / CELL) | 0, ((t.y + 8) / CELL) | 0);
-      land(x1); settle(); return true;
+    const S = this.S;
+    if (sp.kind === 'build' && sp.bd === 'rampart') {
+      this.raiseFirer(t);
+      for (const b of this.wallBoxes(t)) this.fillCells(b[0], b[1], b[2], b[3], BUILT, grid.notSolid);
+      S.booms.push({ x: t.x, y: t.y - 7, r: 26, t: 0, c: t.color, soft: true });
+      for (const k of S.tanks) k.rangeN = 0; S.traces[t.id] = null; this.audio.thud();
+      return true;
     }
     return false;
   }
@@ -602,6 +583,7 @@ export class Engine {
     if (spec.chute && p.vy > 0) { if (p.vy > 75) p.vy = 75; p.vx += wind * 2 * DT; p.vx *= 1 - 0.8 * DT; }
     p.x += p.vx * DT; p.y += p.vy * DT;
     if (spec.walls) { if (p.x < 0 && p.vx < 0) { p.x = -p.x; p.vx *= -0.9; } else if (p.x > this.W && p.vx > 0) { p.x = 2 * this.W - p.x; p.vx *= -0.9; } }
+    if (spec.warp) { if (p.x < 0 || p.x > this.W) { p.x = (p.x + this.W) % this.W; if (p.trail) p.trail.length = 0; } } // Warp Missiles: wrap the screen edges
   }
 
   private hitAt(x: number, y: number, age: number, owner: number, safeAll?: boolean, tankR2 = 144): typeof OOB | typeof GROUND | typeof LIQ | Tank | null {
@@ -635,11 +617,23 @@ export class Engine {
     if (p.wormT != null) return this.wormStep(p);
     if (p.kind === 'spinlaser') return this.spinStep(p);
     const pvy = p.vy;
-    if (p.homing && p.vy > 0) {
-      const k = this.nearestRival(p.owner, p.x), dx = k ? k.x - p.x : 1e9;
-      if (Math.abs(dx) < 320 && Math.abs(dx) > 4) p.vx = clamp(p.vx + Math.sign(dx) * 340 * DT, -440, 440);
+    if (p.homing) {
+      const k = this.nearestRival(p.owner, p.x);
+      // Don't chase a tank this ghost round has already pierced (or it would orbit it forever).
+      if (k && !(p.ghost && p.hitIds && p.hitIds.includes(k.id))) {
+        const dx = k.x - p.x, dy = k.y - 7 - p.y, dist = Math.hypot(dx, dy);
+        if (dist > 6 && dist < 560) {
+          // Steer the whole velocity vector toward the target, preserving speed. Turns harder up
+          // close and harder still for fast "beam" shots, so guided weapons actually connect.
+          const sp = Math.hypot(p.vx, p.vy) || 1, turn = Math.min(0.5, (p.straight ? 4.6 : 2.7) * DT * (1 + 90 / Math.max(45, dist)));
+          const nvx = p.vx + (dx / dist * sp - p.vx) * turn, nvy = p.vy + (dy / dist * sp - p.vy) * turn, ns = Math.hypot(nvx, nvy) || 1;
+          p.vx = (nvx / ns) * sp; p.vy = (nvy / ns) * sp;
+        }
+      }
     }
     this.fly(p, p, S.wind, S.g);
+    // Energy/beam weapons trace a bright bolt along their path so they read as a beam, not a shell.
+    if (p.beam && S.tickN % 2 === 0) S.bolts.push({ pts: [p.x - p.vx / 40, p.y - p.vy / 40, p.x, p.y], t: 0, c: p.ghost ? '#cfeaff' : '#ffe39a', straight: true });
     if (p.primary && S.tickN % 4 === 0) S.curTrace.push(p.x, p.y);
     if (p.split && pvy < 0 && p.vy >= 0) {
       p.dead = true; S.booms.push({ x: p.x, y: p.y, r: 20, t: 0, c: this.colorOf(p.owner), soft: true });
@@ -701,7 +695,11 @@ export class Engine {
     if (S.tickN % 4 === 0 && S.parts.length < 420) S.parts.push({ x: p.x, y: saw ? p.y : this.surfaceY(p.x), vx: this.rand(-30, 30) - (p.dir || 1) * 40, vy: -this.rand(40, 120), t: 0, life: 0.4, c: saw ? '#ffe9a8' : S.pal.dust, s: 2.5, spark: saw });
     for (const k of S.live) {
       if (k.id === p.owner && (p.moleT || 0) < 0.3) continue;
-      if (Math.abs(p.x - k.x) < (saw ? 13 : 8) && Math.abs(p.y - (k.y - 6)) < (saw ? 20 : 46)) { p.dead = true; this.explode(saw ? k.x : p.x, saw ? k.y - 6 : Math.min(p.y, k.y + 14), p.r, p.dmg, p.owner); return; }
+      if (Math.abs(p.x - k.x) < (saw ? 13 : 8) && Math.abs(p.y - (k.y - 6)) < (saw ? 20 : 46)) {
+        // Flywheel (grind): chew through the tank and keep going, hitting each rival once.
+        if (saw && p.grind) { if (!p.hitIds) p.hitIds = []; if (!p.hitIds.includes(k.id)) { p.hitIds.push(k.id); this.hurt(k, p.dmg, p.owner); this.carve(k.x, k.y - 6, 14, 0.3); S.booms.push({ x: k.x, y: k.y - 7, r: 20, t: 0, c: this.colorOf(p.owner), soft: true }); this.audio.boom(40); } continue; }
+        p.dead = true; this.explode(saw ? k.x : p.x, saw ? k.y - 6 : Math.min(p.y, k.y + 14), p.r, p.dmg, p.owner); return;
+      }
     }
     if ((p.moleT || 0) > (saw ? 1.6 : 1.3)) { p.dead = true; this.explode(p.x, p.y, saw ? 20 : p.r, saw ? 10 : p.dmg, p.owner); }
   }
@@ -918,6 +916,8 @@ export class Engine {
           else if (p.sh === 'rope') { kk.moveDir = Math.sign(me.x - kk.x) || 1; kk.moveLeft = clamp(Math.abs(me.x - kk.x) - 30, 20, 220); kk.vy = -70; }
           else if (p.sh === 'wreck') { const dir = kk.x >= x ? 1 : -1, kb = kk; kk.moveDir = dir; kk.moveLeft = 70; this.after(0.55, () => { if (!kb.dead && !this.isBuried(kb)) { kb.moveDir = -dir; kb.moveLeft = 70; S.traces[kb.id] = null; } }); }
           else if (p.sh === 'knock') { this.carve(kk.x, kk.y + 12, 18, 0.3); kk.vy = Math.max(kk.vy, 120); }
+          const lab: Record<string, string> = { fling: 'flung!', vacuum: 'pulled in!', push: 'shoved', rope: 'roped!', wreck: 'wrecked!', knock: 'slammed!' };
+          if (lab[p.sh || '']) { this.floatText(kk, lab[p.sh || ''], this.colorOf(o)); S.booms.push({ x: kk.x, y: kk.y - 8, r: 22, t: 0, c: this.colorOf(o), soft: true }); }
           S.traces[kk.id] = null;
         }
         boom(); for (const k of S.tanks) k.rangeN = 0;
@@ -997,15 +997,16 @@ export class Engine {
   /** Spin Lasers: bouncing spheres that laser a rival the moment the line of sight is clear. */
   private spinStep(p: Projectile): void {
     const DT = 1 / 120, S = this.S;
-    if (p.life == null) p.life = 2.6;
+    if (p.life == null) { p.life = 1.7; p.zaps = 0; }
     p.life -= DT;
     this.fly(p, p, S.wind, S.g);
     if (this.solidAt(p.x, p.y)) { const n = this.normalAt(p.x, p.y), dot = p.vx * n[0] + p.vy * n[1]; if (dot < 0) { p.vx -= 2 * dot * n[0]; p.vy -= 2 * dot * n[1]; } p.vx *= 0.82; p.vy *= 0.82; p.x += n[0] * 6; p.y += n[1] * 6; if (p.vy > -120) p.vy = -120; }
-    if (S.tickN % 14 === 0) {
+    // Fires at most a few weak laser hits, and only with a clear line of sight (was badly overpowered).
+    if (S.tickN % 26 === 0 && (p.zaps || 0) < 4) {
       const k = this.nearestRival(p.owner, p.x);
-      if (k) { const steps = Math.max(1, Math.hypot(k.x - p.x, k.y - 7 - p.y) / 6); let clear = true, rx = p.x, ry = p.y; const sx = (k.x - p.x) / steps, sy = (k.y - 7 - p.y) / steps; for (let i = 0; i < steps; i++) { rx += sx; ry += sy; if (this.solidAt(rx, ry)) { clear = false; break; } } if (clear) { this.bolt(p.x, p.y, k.x, k.y - 7, '#ff6b93', true); this.hurt(k, p.dmg, p.owner); this.audio.zap(); } }
+      if (k) { const steps = Math.max(1, Math.hypot(k.x - p.x, k.y - 7 - p.y) / 6); let clear = true, rx = p.x, ry = p.y; const sx = (k.x - p.x) / steps, sy = (k.y - 7 - p.y) / steps; for (let i = 0; i < steps; i++) { rx += sx; ry += sy; if (this.solidAt(rx, ry)) { clear = false; break; } } if (clear) { this.bolt(p.x, p.y, k.x, k.y - 7, '#ff6b93', true); this.hurt(k, Math.max(4, Math.round(p.dmg * 0.5)), p.owner); p.zaps = (p.zaps || 0) + 1; this.audio.zap(); } }
     }
-    if ((p.life || 0) <= 0 || p.x < 2 || p.x > this.W - 2) { p.dead = true; this.explode(p.x, p.y, 16, 6, p.owner); }
+    if ((p.life || 0) <= 0 || p.x < 2 || p.x > this.W - 2) { p.dead = true; this.explode(p.x, p.y, 14, 5, p.owner); }
   }
 
   offsetLabel(d: number): string { return d === 0 ? '0°' : (d > 0 ? '+' : '−') + Math.abs(d) + '°'; }
@@ -1201,7 +1202,7 @@ export class Engine {
       if (s.kind === 'arc' || s.kind === 'hole') v += crowd ? 2.5 : 0;
       if (s.kind === 'steal') v += S.health || S.scores[foe.id] >= 15 ? 1.5 : -1;
       if (s.self === 'bubble') v += me.hitLast >= 14 && !me.shield ? 4 : -3;
-      else if (s.self || s.kind === 'hop' || s.kind === 'smoke' || s.kind === 'relocate' || (s.kind === 'build' && (s.bd === 'rampart' || s.bd === 'bridge'))) v -= 4;
+      else if (s.self || s.kind === 'hop' || s.kind === 'smoke' || (s.kind === 'build' && s.bd === 'rampart')) v -= 4;
       if (s.kind === 'shove' || s.kind === 'glue') v += 1.5; // reliable control weapons
       if (s.kind === 'well' || s.kind === 'bombard' || s.kind === 'quake') v += crowd ? 2.5 : 0.5;
       if (v > bv) { bv = v; bi = i; }

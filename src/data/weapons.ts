@@ -34,7 +34,6 @@ export type WeaponKind =
   // ---- second-fifty kinds (Pocket Tanks packs) ----
   | 'shove' // displacement: move an enemy tank (sub-mode in `sh`)
   | 'quake' // the whole map shakes; every tank slides downhill
-  | 'relocate' // move the FIRER's own tank (sub-mode in `mv`)
   | 'build' // raise terrain/cover (sub-mode in `bd`)
   | 'carve' // remove terrain in a pattern (sub-mode in `cv`)
   | 'well' // tunnel/implode that pulls tanks in (sub-mode in `wl`)
@@ -75,8 +74,7 @@ export interface WeaponSpec {
   self?: SelfKind;
   // ---- second-fifty sub-modes & flags (Pocket Tanks packs) ----
   sh?: 'fling' | 'vacuum' | 'knock' | 'sinker' | 'bump' | 'wreck' | 'rope' | 'push';
-  mv?: 'dash' | 'leap' | 'retreat' | 'flyby';
-  bd?: 'rampart' | 'concrete' | 'sandstone' | 'bridge' | 'towers' | 'snowcone';
+  bd?: 'rampart' | 'concrete' | 'sandstone' | 'towers' | 'snowcone';
   cv?: 'trench' | 'spikepit' | 'strip' | 'sandblast' | 'topsy';
   wl?: 'chasm' | 'gravity';
   el?: 'goo' | 'spark' | 'putty' | 'mud' | 'purge';
@@ -84,6 +82,9 @@ export interface WeaponSpec {
   charge?: boolean; // overcharge: damage scales with the power the shot was fired at
   battery?: boolean; // drops a lightning bolt at every bounce
   zap?: boolean; // leaves lightning bolts as it skips / bounces
+  grind?: boolean; // a surface disc that grinds THROUGH tanks instead of stopping (Flywheel)
+  warp?: boolean; // warheads wrap around the left/right screen edges (Warp Missiles)
+  beam?: boolean; // draw the flight path as a glowing energy beam on impact
   rise?: boolean; // raise the firer onto high ground as it fires (Upheaval)
   line?: number; // launch a vertical line of N shells flying in formation (Flying Wall)
 }
@@ -162,17 +163,17 @@ export const WEAPONS: Record<string, Weapon> = {
   quake: { name: 'Earthquake', desc: 'The whole map shakes; every tank bounces downhill as the ground heaves.', rating: 3.4, spec: { r: 40, dmg: 14, kind: 'quake', danger: 120 } },
   sinker: { name: 'Sinker', desc: 'Drives the nearest rival deep into the ground and buries it.', rating: 3.2, spec: { r: 30, dmg: 16, kind: 'shove', sh: 'sinker' } },
 
-  // Self-mobility — move your own tank
-  dash: { name: 'Dash', desc: 'Your tank races forward along the ground, bashing any tank in its path.', rating: 3, spec: { r: 30, dmg: 20, kind: 'relocate', mv: 'dash' } },
-  rocketjump: { name: 'Rocket Launch', desc: 'A line-of-sight rocket jump that lands your tank almost anywhere you can see.', rating: 2, spec: { r: 0, dmg: 0, kind: 'relocate', mv: 'leap' } },
-  retreat: { name: 'Retreat', desc: 'Bolt for it — escape to the farthest safe point from your rivals.', rating: 1.8, spec: { r: 0, dmg: 0, kind: 'relocate', mv: 'retreat' } },
-  bombsaway: { name: 'Bombs Away', desc: 'Your tank flies across the sky and drops a bomb as it passes overhead.', rating: 3.3, spec: { r: 44, dmg: 26, kind: 'relocate', mv: 'flyby', danger: 80 } },
+  // Seek, ricochet & grind (no self-movement)
+  mineshaft: { name: 'Mineshaft', desc: 'Homes in over a dug-in rival, then drills straight down to root it out.', rating: 3.5, spec: { r: 46, dmg: 28, kind: 'drill', homing: true } },
+  warpmissiles: { name: 'Warp Missiles', desc: 'Warheads that wrap around the edges of the map for a shot from the blind side.', rating: 3.4, spec: { r: 34, dmg: 22, warp: true }, fan: [-4, 4] },
+  ricochetrifle: { name: 'Ricochet Rifle', desc: 'A zero-gravity sniper round that ricochets off every surface it meets.', rating: 3.2, spec: { r: 26, dmg: 26, straight: true, walls: true, skip: 6 } },
+  flywheel: { name: 'Flywheel', desc: 'A heavy disc that grinds straight through tanks and terrain alike.', rating: 3.5, spec: { r: 38, dmg: 24, kind: 'saw', grind: true } },
+  icicles: { name: 'Icicles', desc: 'A fan of ice blades that curve in and slice toward the nearest rival.', rating: 3.3, spec: { r: 20, dmg: 12, homing: true }, fan: [-8, -4, 0, 4, 8] },
 
   // Terrain build — raise cover
   rampart: { name: 'Rampart', desc: 'Build a tall wall and perch your tank on top of it to fire from high ground.', rating: 2.6, spec: { r: 20, dmg: 6, kind: 'build', bd: 'rampart' } },
   concrete: { name: 'Concrete', desc: 'Pumps a slug of concrete slurry across the map to wall a rival in.', rating: 2.6, spec: { r: 24, dmg: 8, kind: 'build', bd: 'concrete' } },
   sandstone: { name: 'Sandstone', desc: 'A sand-and-chemical slurry that hardens into a dome of cover where it lands.', rating: 2.2, spec: { r: 24, dmg: 6, kind: 'build', bd: 'sandstone' } },
-  bridgebomb: { name: 'Bridge', desc: 'Builds a bridge in your turret direction and drives your tank across it.', rating: 1.8, spec: { r: 0, dmg: 0, kind: 'build', bd: 'bridge' } },
   grenadetowers: { name: 'Grenade Towers', desc: 'Raises two walls that lob live grenades while they build.', rating: 3.3, spec: { r: 40, dmg: 18, kind: 'build', bd: 'towers', danger: 90 } },
 
   // Terrain carve — remove ground
@@ -197,11 +198,11 @@ export const WEAPONS: Record<string, Weapon> = {
   dangerrope: { name: 'Danger Rope', desc: 'An electrified rope lassos the nearest rival and drags it toward you.', rating: 3.3, spec: { r: 24, dmg: 16, kind: 'shove', sh: 'rope' } },
 
   // Auto-target energy (easy to aim)
-  turbocannon: { name: 'Turbo Cannon', desc: 'Fast energy bolts that auto-centre on the nearest rival.', rating: 3.7, spec: { r: 26, dmg: 22, straight: true, homing: true } },
-  neutron: { name: 'Neutron Beam', desc: 'An unstoppable beam that locks a rival and pierces every tank and hill between.', rating: 3.9, spec: { r: 24, dmg: 30, straight: true, ghost: true, homing: true } },
-  howitzer: { name: 'Howitzer', desc: 'A cannon-launched guided shell with pinpoint accuracy that digs in before it blows.', rating: 3.6, spec: { r: 40, dmg: 26, homing: true, pierce: true } },
-  displacer: { name: 'Displacer Beam', desc: 'A wide beam that phases through dirt but shoves every tank it touches back.', rating: 3.2, spec: { r: 24, dmg: 10, straight: true, bore: 100000, boreR: 5, kind: 'shove', sh: 'push' } },
-  upheaval: { name: 'Upheaval', desc: 'Rise up out of cover, then fire a charged beam into the sky that falls onto a rival.', rating: 3.5, spec: { r: 34, dmg: 24, homing: true, ghost: true, rise: true } },
+  turbocannon: { name: 'Turbo Cannon', desc: 'Fast energy bolts that auto-centre on the nearest rival.', rating: 3.7, spec: { r: 26, dmg: 22, straight: true, homing: true, beam: true } },
+  neutron: { name: 'Neutron Beam', desc: 'An unstoppable beam that locks a rival and pierces every tank and hill between.', rating: 3.9, spec: { r: 24, dmg: 30, straight: true, ghost: true, homing: true, beam: true } },
+  howitzer: { name: 'Howitzer', desc: 'A cannon-launched guided shell with pinpoint accuracy that digs in before it blows.', rating: 3.6, spec: { r: 40, dmg: 26, homing: true, pierce: true, beam: true } },
+  displacer: { name: 'Displacer Beam', desc: 'A wide beam that phases through dirt but shoves every tank it touches back.', rating: 3.2, spec: { r: 24, dmg: 10, straight: true, bore: 100000, boreR: 5, kind: 'shove', sh: 'push', beam: true } },
+  upheaval: { name: 'Upheaval', desc: 'Rise up out of cover, then fire a charged beam into the sky that falls onto a rival.', rating: 3.5, spec: { r: 34, dmg: 24, homing: true, ghost: true, rise: true, beam: true } },
   spinlasers: { name: 'Spin Lasers', desc: 'Bouncing robotic spheres that laser a rival the instant they come into sight.', rating: 3.4, spec: { r: 22, dmg: 10, kind: 'spinlaser', walls: true, danger: 80 } },
 
   // Bounce & ricochet

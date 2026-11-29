@@ -168,16 +168,16 @@ export function getIcons(): Record<string, string> {
     bumprockets: (i) => i.col(A).poly(6, 16, 7, 13, 9, 15).poly(12, 15, 13, 11, 15, 13).poly(18, 14, 19, 10, 21, 12).col(C).ln(3, 20, 7, 17).ln(9, 20, 12, 15).ln(15, 19, 18, 13),
     quake: (i) => i.col(C).ln(2, 12, 6, 8, 10, 14, 14, 8, 18, 14, 22, 10).col(A).ln(2, 20, 6, 17, 10, 22, 14, 17, 18, 22, 22, 18),
     sinker: (i) => i.ln(2, 12, 22, 12).box(9, 6, 6, 5).col(A).ln(12, 14, 12, 20).poly(9.6, 17, 14.4, 17, 12, 22),
-    // Self-mobility
-    dash: (i) => i.box(12, 10, 8, 5).dash(1).ln(2, 12, 10, 12).ln(2, 16, 9, 16).dash(0).col(A).poly(20, 9, 23, 12.5, 20, 16),
-    rocketjump: (i) => i.ball(3, 21, 2).dash(1).q(3, 21, 11, 2, 20, 10).dash(0).col(A).poly(20, 10, 15, 8, 18, 13),
-    retreat: (i) => i.box(11, 10, 8, 5).col(A).ln(9, 12, 3, 12).poly(5, 9, 2, 12, 5, 15),
-    bombsaway: (i) => i.ell(8, 7, 5, 2.2).col(C).ln(3, 21, 21, 21).col(A).ball(10, 16, 2.2).dash(1).ln(10, 9, 10, 14).dash(0),
+    // Seek, ricochet & grind
+    mineshaft: (i) => i.ln(2, 9, 22, 9).w(2).ln(12, 2, 12, 15).poly(9, 14, 15, 14, 12, 19).w(1.2).col(A).ln(9, 11, 15, 12).col(R).ring(12, 20, 2),
+    warpmissiles: (i) => i.w(2.2).ln(21, 2, 21, 22).w(1.4).ln(2, 12, 11, 12).poly(11, 9, 15, 12, 11, 15).col(A).dash(1).ln(16, 8, 21, 8).ln(2, 16, 7, 16).dash(0),
+    ricochetrifle: (i) => i.w(2).ln(2, 2, 2, 22).ln(21, 2, 21, 22).w(1.3).col(A).ln(3, 8, 12, 16, 20, 9, 5, 19).ball(5, 19, 1.5),
+    flywheel: (i) => i.ring(12, 12, 6).burst(12, 12, 6, 8.5, 8).col(A).ball(12, 12, 2).col(K).w(1).ring(12, 12, 3.2),
+    icicles: (i) => i.col(B).poly(5, 5, 8, 13, 3, 11).poly(12, 4, 14, 13, 10, 12).poly(19, 5, 21, 11, 16, 13).col(R).ball(12, 20, 1.8),
     // Terrain build
     rampart: (i) => i.ln(2, 21, 22, 21).col(A).box(7, 11, 10, 10).col(K).w(1).ln(7, 16, 17, 16).ln(12, 11, 12, 16).col(C).w(1.7).box(9, 6, 6, 4),
     concrete: (i) => i.col(A).box(7, 11, 10, 10).col(C).q(12, 3, 7, 8, 7, 11).dash(1).ln(12, 3, 12, 10).dash(0),
     sandstone: (i) => i.ln(2, 21, 22, 21).col(A).dome(12, 21, 9).col(K).w(1).arc(12, 21, 6, PI, 0),
-    bridgebomb: (i) => i.col(A).w(2.4).ln(3, 9, 21, 9).w(1.3).col(C).ln(6, 9, 6, 20).ln(18, 9, 18, 20).q(6, 20, 12, 16, 18, 20),
     grenadetowers: (i) => i.col(A).box(5, 9, 5, 12).box(14, 9, 5, 12).col(C).ball(12, 5, 2.4).ln(12, 5, 14, 2),
     // Terrain carve
     trench: (i) => i.ln(2, 9, 9, 9, 9, 21, 15, 21, 15, 9, 22, 9).col(A).ln(12, 3, 12, 8).poly(9.6, 7, 14.4, 7, 12, 10),
