@@ -8,7 +8,7 @@ import { WEATHER } from '../data/weather.ts';
 import { WEAPONS } from '../data/weapons.ts';
 import { makeCache, buildTables, shade, retop, type TerrainCache } from './terrain.ts';
 import { getSprites, STARS, RIDGE } from './sprites.ts';
-import { weaponChip, preloadWeaponArt } from './weapon-art.ts';
+import { weaponChip, iconFlight, preloadWeaponArt } from './weapon-art.ts';
 import type { Engine } from '../engine/engine.ts';
 import type { Tank } from '../engine/types.ts';
 
@@ -243,8 +243,13 @@ export class Renderer {
         const chip = p.seek ? null : weaponChip(p.wid, c);
         if (chip) {
           const isz = clamp(rad * 4.5, 20, 36);
+          const fo = iconFlight(p.wid);
           ctx.save(); ctx.translate(p.x, p.y);
-          ctx.rotate(reduced ? 0 : T * 2.4 * Math.sign(p.vx || 1)); // slow tumble; the trail shows heading
+          // Point directional icons down the shot; spin only the round/self-spinning ones; hold the
+          // rest upright (a rocket or bomb tumbling after firing looks wrong). Pointing is a steady
+          // per-frame orientation, not motion, so it's kept even under reduced-motion.
+          if (fo.base != null) ctx.rotate(ang - fo.base);
+          else if (fo.spin && !reduced) ctx.rotate(T * 2.4 * Math.sign(p.vx || 1));
           ctx.drawImage(chip, -isz / 2, -isz / 2, isz, isz);
           ctx.restore();
         } else {
