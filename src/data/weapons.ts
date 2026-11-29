@@ -41,6 +41,9 @@ export type WeaponKind =
   | 'glue' // magnetized goo: root a tank in place
   | 'worm' // underground traveller (sub-mode in `wm`)
   | 'bombard' // cruise missiles called from the corners of the sky
+  | 'berm' // raise a wide multi-hump mound of cover (Leveler)
+  | 'concuss' // heavy blast that knocks rivals off their footing (Haymaker)
+  | 'uppercut' // rising blast that punches one rival high into the air (Uppercut)
   | 'spinlaser';
 
 export type SelfKind = 'bubble';
@@ -133,7 +136,7 @@ export const WEAPONS: Record<string, Weapon> = {
   boomer: { name: 'Grenade', desc: 'Lobs over cover, bounces once a little bigger, and blasts where it settles.', rating: 2.8, spec: { r: 50, dmg: 27, bounce: 1, grow: 10, danger: 80 } },
   daisy: { name: 'Daisy Cutter', desc: 'One enormous overpressure blast that shaves a huge swath of ground flat and flattens any tank caught on it.', rating: 4, spec: { r: 74, dmg: 38, kind: 'level', danger: 160 } },
   buster: { name: 'Bunker Buster', desc: 'Drives deep into the ground before it goes off and hollows out a cave.', rating: 3.4, spec: { r: 64, dmg: 34, pierce: true } },
-  leveler: { name: 'Leveler', desc: 'Flattens a wide stretch of ground. Shaves the hills and fills the pits.', rating: 2.4, spec: { r: 80, dmg: 14, kind: 'level', danger: 150 } },
+  leveler: { name: 'Leveler', desc: 'Heaves up a wide three-humped berm of earth — instant cover across a whole stretch of ground.', rating: 2.6, spec: { r: 60, dmg: 14, kind: 'berm', danger: 120 } },
   arc: { name: 'Arc Coil', desc: 'After the blast, a spark jumps to the next two tanks in reach.', rating: 3.6, spec: { r: 30, dmg: 22, kind: 'arc' } },
   swipe: { name: 'Pickpocket', desc: 'A direct hit takes 15 from them and gives it to you.', rating: 3.2, spec: { r: 28, dmg: 14, kind: 'steal' } },
   marbles: { name: 'Marbles', desc: 'Four rollers that fan out and chase the slope.', rating: 3, spec: { r: 28, dmg: 13, roll: true }, fan: [-7, -2.5, 2.5, 7] },
@@ -176,13 +179,13 @@ export const WEAPONS: Record<string, Weapon> = {
 
   // Terrain build — raise cover
   rampart: { name: 'Rampart', desc: 'Raise a wall, climb it, and fire a shell from the high ground in one move.', rating: 3, spec: { r: 44, dmg: 26, wall: true } },
-  concrete: { name: 'Concrete', desc: 'Pumps a slug of concrete slurry across the map to wall a rival in.', rating: 2.6, spec: { r: 24, dmg: 8, kind: 'build', bd: 'concrete' } },
+  concrete: { name: 'Haymaker', desc: 'A heavy concussion shell: a solid blast that knocks every rival nearby clean off their footing — mind the fall.', rating: 3.4, spec: { r: 46, dmg: 28, kind: 'concuss', danger: 120 } },
   sandstone: { name: 'Sandstone', desc: 'A sand-and-chemical slurry that hardens into a dome of cover where it lands.', rating: 2.2, spec: { r: 24, dmg: 6, kind: 'build', bd: 'sandstone' } },
   grenadetowers: { name: 'Grenade Towers', desc: 'Raises two walls that lob live grenades while they build.', rating: 3.3, spec: { r: 40, dmg: 18, kind: 'build', bd: 'towers', danger: 90 } },
 
   // Ground attacks that still deal damage
   matterblaster: { name: 'Matter Blaster', desc: 'Draws the surrounding dirt into a core, then lets go in one enormous energy blast.', rating: 4, spec: { r: 72, dmg: 42, kind: 'elem', el: 'matter', danger: 130 } },
-  spikepit: { name: 'Spike Pit', desc: 'Digs a deep pit with a nasty surprise waiting at the bottom.', rating: 3.2, spec: { r: 40, dmg: 24, kind: 'carve', cv: 'spikepit', danger: 90 } },
+  spikepit: { name: 'Uppercut', desc: 'A rising blast that punches the nearest rival high into the air — the landing does the rest.', rating: 3.4, spec: { r: 34, dmg: 20, kind: 'uppercut', danger: 90 } },
   stripmine: { name: 'Strip Mine', desc: 'A wide wave of sand that strips the surface away and scours every tank standing on it.', rating: 3.1, spec: { r: 36, dmg: 20, kind: 'carve', cv: 'strip', danger: 100 } },
   sandblast: { name: 'Sand Blast', desc: 'A high-speed wave of sand that erodes the terrain and scours tanks.', rating: 3, spec: { r: 28, dmg: 16, kind: 'carve', cv: 'sandblast' } },
   backflip: { name: 'Backflip', desc: 'Catches the nearest rival and sends it spinning end-over-end through the air.', rating: 3.3, spec: { r: 28, dmg: 18, kind: 'shove', sh: 'flip' } },
@@ -198,7 +201,7 @@ export const WEAPONS: Record<string, Weapon> = {
 
   // Status & control
   magnablobs: { name: 'Magnablobs', desc: 'Magnetized goo glues the nearest rival in place — it can’t drive next turn.', rating: 3, spec: { r: 26, dmg: 10, kind: 'glue', danger: 60 } },
-  snowcone: { name: 'Snow Cone', desc: "Builds an icy cone of barrier right around a rival's tank.", rating: 2.8, spec: { r: 24, dmg: 6, kind: 'build', bd: 'snowcone' } },
+  snowcone: { name: 'Magma Mortar', desc: 'Lobs a shell of molten rock that bursts on a solid hit and splashes real lava that runs downhill and pools — linger in it and burn.', rating: 3.3, spec: { r: 32, dmg: 22, kind: 'sauce', danger: 100 } },
   dangerrope: { name: 'Danger Rope', desc: 'An electrified rope lassos the nearest rival and drags it toward you.', rating: 3.3, spec: { r: 24, dmg: 16, kind: 'shove', sh: 'rope' } },
 
   // Auto-target energy (easy to aim)

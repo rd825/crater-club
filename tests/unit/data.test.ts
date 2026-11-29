@@ -12,6 +12,7 @@ const KNOWN_KINDS = new Set([
   'level', 'arc', 'steal', 'hole', 'swarm', 'hiccup', 'geyser', 'thunder', 'smoke', 'prism', 'sticky', 'saw',
   // second-fifty (Pocket Tanks packs)
   'shove', 'quake', 'build', 'carve', 'well', 'elem', 'glue', 'worm', 'bombard', 'spinlaser',
+  'berm', 'concuss', 'uppercut',
 ]);
 const KNOWN_SELF = new Set(['bags', 'bubble', 'lift']);
 

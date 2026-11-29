@@ -669,7 +669,7 @@ export class Engine {
           // firm but spike-free turn (the old close-range 90/dist boost made fast beams whip/orbit);
           // assist uses a light, constant nudge that a well-positioned target can still dodge.
           const sp = Math.hypot(p.vx, p.vy) || 1;
-          const turn = p.lock ? Math.min(0.3, 3.4 * DT * (1 + 36 / Math.max(150, dist))) : 2.9 * DT;
+          const turn = p.lock ? Math.min(0.2, 5.6 * DT * (1 + 30 / Math.max(150, dist))) : 2.9 * DT;
           const nvx = p.vx + (dx / dist * sp - p.vx) * turn, nvy = p.vy + (dy / dist * sp - p.vy) * turn, ns = Math.hypot(nvx, nvy) || 1;
           p.vx = (nvx / ns) * sp; p.vy = (nvy / ns) * sp;
         }
@@ -697,6 +697,8 @@ export class Engine {
     // Phantom (ghost) gets a bigger, taller tank hitbox (20px vs 12px) so it connects more readily.
     let hit = this.hitAt(p.x, p.y, p.age, p.owner, p.safeAll, p.ghost ? 400 : 144);
     if (hit === OOB) { p.dead = true; return; }
+    // A guided shot never strikes its own firer — if its arc loops back, it passes through you.
+    if (p.homing && hit && hit !== GROUND && hit !== LIQ && (hit as Tank).id === p.owner) hit = null;
     if (p.ghost && (hit === GROUND || hit === LIQ)) hit = null;
     // Phantom: a tank it has already pierced on this flight is passed through, not re-hit.
     if (p.ghost && hit && hit !== GROUND && hit !== LIQ && p.hitIds?.includes((hit as Tank).id)) hit = null;
@@ -867,6 +869,41 @@ export class Engine {
         }
         grid.touch(this.G, c0 - 1, 0, c1 + 1, rows - 1);
         this.explode(x, y, p.r, p.dmg, o, true); this.audio.thud();
+        break;
+      }
+      case 'berm': {
+        // Leveler (repurposed): heave up a wide three-hump berm of fresh earth as instant cover.
+        const g = this.G.g, cols = this.G.cols, rows = this.G.rows, half = 54;
+        for (const cx of [x - 82, x, x + 82]) {
+          const c0 = Math.max(0, ((cx - half) / CELL) | 0), c1 = Math.min(cols - 1, ((cx + half) / CELL) | 0);
+          for (let c = c0; c <= c1; c++) {
+            const u = (c * CELL - cx) / half, h = Math.round(62 * (1 - u * u));
+            if (h <= 4) continue;
+            const top = this.surfaceY(clamp(c * CELL, 0, W - 1)), r0 = Math.max(2, (Math.max(60, top - h) / CELL) | 0), r1 = Math.min(rows - 6, (top / CELL) | 0);
+            for (let r = r0; r <= r1; r++) if (!SOLID[g[r * cols + c]]) g[r * cols + c] = r < r0 + 3 ? TURF : DIRT;
+          }
+        }
+        grid.touch(this.G, ((x - 150) / CELL) | 0, 0, ((x + 150) / CELL) | 0, rows - 1);
+        this.explode(x, y, p.r, p.dmg, o, true); this.audio.thud();
+        break;
+      }
+      case 'concuss': {
+        // Haymaker: a heavy blast that knocks every nearby rival clean off its footing (→ fall damage).
+        this.explode(x, y, p.r, p.dmg, o);
+        for (const k of S.live) {
+          if (k.id === o || this.sameTeam(k.id, o) || this.isBuried(k)) continue;
+          const d = Math.hypot(k.x - x, k.y - 7 - y);
+          if (d >= p.r + 54) continue;
+          const f = 1 - d / (p.r + 54), dir = k.x >= x ? 1 : -1;
+          this.launchTank(k, -(150 + 170 * f), dir * (160 + 190 * f), o);
+        }
+        break;
+      }
+      case 'uppercut': {
+        // Uppercut: a solid blast that punches the nearest rival nearly straight up — the fall hurts.
+        this.explode(x, y, p.r, p.dmg, o);
+        const kk = tank && !this.sameTeam(tank.id, o) ? tank : this.nearestRival(o, x);
+        if (kk && !this.sameTeam(kk.id, o) && !this.isBuried(kk) && Math.hypot(kk.x - x, kk.y - 7 - y) < p.r + 40) this.launchTank(kk, -this.rand(560, 680), this.rand(-45, 45), o);
         break;
       }
       case 'arc': {
