@@ -67,9 +67,13 @@ export interface Tank {
   lo: string;
   x: number;
   y: number;
+  /** Horizontal air velocity while thrown (fling, backflip, earthquake, gravity grenade); 0/absent on the ground. */
+  vx?: number;
   vy: number;
   falling: boolean;
   afloat: boolean;
+  /** Who threw this tank into the air — credits fall damage to them (−1/absent = environmental). */
+  thrownBy?: number;
   angle: number;
   power: number;
   weapons: string[];
@@ -121,6 +125,7 @@ export interface Projectile extends WeaponSpec {
   rolling?: boolean;
   rollT?: number;
   rv?: number;
+  rollDist?: number; // total distance rolled so far (Bumper Bowling momentum)
   moling?: boolean;
   moleT?: number;
   dir?: number;

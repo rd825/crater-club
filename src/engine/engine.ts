@@ -7,7 +7,7 @@
 // No DOM, canvas, or WebAudio: side effects go through the injected UI/Audio/Scheduler bridges.
 
 import {
-  H, REF, CELL, SIZES, ARSENAL, SEATS, HAZ, WATERC, LAVAC, AMIN, AMAX,
+  H, REF, CELL, SIZES, ARSENAL, SEATS, HAZ, WATERC, LAVAC, AMIN, AMAX, GAME_SPEED,
   AIR, DIRT, LOOSE, WATER, LAVA, TURF, BUILT, ROCK, STONE, SOLID,
   OOB, GROUND, LIQ, type PlayerType,
 } from './constants.ts';
@@ -245,7 +245,8 @@ export class Engine {
 
   // ---- turn flow (src/c_play.js:1-108) ----
   private later(g: Game, ms: number, fn: () => void, phase?: string): void {
-    this.scheduler.set(() => { if (this.S === g && g.phase === (phase || 'aim')) fn(); }, ms);
+    // Turn/AI pauses are wall-clock, so shorten them by GAME_SPEED to match the faster sim.
+    this.scheduler.set(() => { if (this.S === g && g.phase === (phase || 'aim')) fn(); }, ms / GAME_SPEED);
   }
 
   /** Random deal: hand every tank exactly `S.per` weapons from the shuffled pool while keeping the
@@ -478,6 +479,8 @@ export class Engine {
     const S = this.S;
     // Each shaping tool is usable once per match (unlimited in the playground).
     if ((!S.sandbox && t.usedShapes.includes(tool)) || S.phase !== 'aim' || S.tracerRound || t.moveLeft > 0) return false;
+    // A buried tank can only Dig (to free itself) — no Mound/Wall/Bridge while entombed.
+    if (tool !== 'dig' && this.isBuried(t)) return false;
     if (tool === 'dig') {
       // A longer, conically-widening tunnel along the barrel line.
       const a = (t.angle * Math.PI) / 180;
@@ -655,11 +658,18 @@ export class Engine {
       const k = this.nearestRival(p.owner, p.x);
       // Don't chase a tank this ghost round has already pierced (or it would orbit it forever).
       if (k && !(p.ghost && p.hitIds && p.hitIds.includes(k.id))) {
-        const dx = k.x - p.x, dy = k.y - 7 - p.y, dist = Math.hypot(dx, dy);
-        if (dist > 6 && dist < 560) {
-          // Steer the whole velocity vector toward the target, preserving speed. Turns harder up
-          // close and harder still for fast "beam" shots, so guided weapons actually connect.
-          const sp = Math.hypot(p.vx, p.vy) || 1, turn = Math.min(0.5, (p.straight ? 4.6 : 2.7) * DT * (1 + 90 / Math.max(45, dist)));
+        // Two tiers (see weapons.ts `lock`). LOCK-ON beams (turbo cannon, neutron, howitzer,
+        // upheaval) aim dead-centre and turn firmly for a reliable connect. ASSIST homers (homer,
+        // icicles, mineshaft) aim ABOVE the target's head and steer gently, so they crest hills and
+        // drop in rather than plowing the near slope; mineshaft aims highest, then drills on landing.
+        const aimAbove = p.lock ? 0 : p.kind === 'drill' ? 58 : 20;
+        const dx = k.x - p.x, dy = k.y - 7 - aimAbove - p.y, dist = Math.hypot(dx, dy);
+        if (dist > 6 && dist < (p.lock ? 720 : 520)) {
+          // Steer the whole velocity vector toward the aim point, preserving speed. Lock-on uses a
+          // firm but spike-free turn (the old close-range 90/dist boost made fast beams whip/orbit);
+          // assist uses a light, constant nudge that a well-positioned target can still dodge.
+          const sp = Math.hypot(p.vx, p.vy) || 1;
+          const turn = p.lock ? Math.min(0.3, 3.4 * DT * (1 + 36 / Math.max(150, dist))) : 2.9 * DT;
           const nvx = p.vx + (dx / dist * sp - p.vx) * turn, nvy = p.vy + (dy / dist * sp - p.vy) * turn, ns = Math.hypot(nvx, nvy) || 1;
           p.vx = (nvx / ns) * sp; p.vy = (nvy / ns) * sp;
         }
@@ -678,6 +688,11 @@ export class Engine {
       p.dead = true; S.booms.push({ x: p.x, y: p.y, r: 22, t: 0, c: this.colorOf(p.owner), soft: true });
       for (let i = -4; i <= 4; i++) this.spawn({ x: p.x, y: p.y, vx: p.vx * 0.35 + i * 38, vy: Math.max(130, p.vy * 0.5), owner: p.owner, age: 1, r: p.r, dmg: p.dmg });
       this.audio.pop(); return;
+    }
+    // Gravity Grenade bursts in the air, just above the surface, so it flings tanks and earth skyward
+    // rather than digging in first.
+    if (p.wl === 'gravity' && p.vy > 0 && p.age > 0.3 && p.x >= 0 && p.x < this.W && this.floorBelow(p.x, Math.max(0, p.y)) - p.y < 56) {
+      p.dead = true; this.impact(p, GROUND); return;
     }
     // Phantom (ghost) gets a bigger, taller tank hitbox (20px vs 12px) so it connects more readily.
     let hit = this.hitAt(p.x, p.y, p.age, p.owner, p.safeAll, p.ghost ? 400 : 144);
@@ -702,14 +717,17 @@ export class Engine {
     p.rv = (p.rv || 0) + slope * 520 * DT; p.rv *= 1 - (S.env.weather === 'snow' ? 2.4 : 0.6) * DT;
     const nx = p.x + p.rv * DT, dir = Math.sign(p.rv) || 1;
     if (nx < 2 || nx > W - 3) { p.dead = true; return; }
-    if (this.solidAt(nx + dir * 4, p.y - 7)) p.rv *= -0.4; else p.x = nx;
+    if (this.solidAt(nx + dir * 4, p.y - 7)) p.rv *= -0.4; else { p.rollDist = (p.rollDist || 0) + Math.abs(nx - p.x); p.x = nx; }
+    // Bumper Bowling (rollpow): the farther it has rolled — building momentum down hills — the harder
+    // it hits, from 0.45× at a dud roll up to 2.4× after a long descent.
+    const dmg = p.rollpow ? Math.round(p.dmg * clamp(0.45 + (p.rollDist || 0) / 240, 0.45, 2.4)) : p.dmg;
     const f = this.floorBelow(p.x, p.y - 8);
-    if (this.liquidAt(p.x, f + 1)) { p.dead = true; this.explode(p.x, f, p.r, p.dmg, p.owner); return; }
+    if (this.liquidAt(p.x, f + 1)) { p.dead = true; this.explode(p.x, f, p.r, dmg, p.owner); return; }
     p.y = f - 3 < p.y ? f - 3 : Math.min(f - 3, p.y + 340 * DT);
     for (const k of S.live) {
-      if (Math.abs(p.x - k.x) < 13 && Math.abs(p.y - (k.y - 7)) < 14) { p.dead = true; this.explode(k.x, k.y - 7, p.r, p.dmg, p.owner); return; }
+      if (Math.abs(p.x - k.x) < 13 && Math.abs(p.y - (k.y - 7)) < 14) { p.dead = true; this.explode(k.x, k.y - 7, p.r, dmg, p.owner); return; }
     }
-    if ((p.rollT || 0) > (p.life || 4) || ((p.rollT || 0) > 0.6 && Math.abs(p.rv || 0) < 6 && p.y >= f - 4)) { p.dead = true; this.explode(p.x, p.y, p.r, p.dmg, p.owner); }
+    if ((p.rollT || 0) > (p.life || 4) || ((p.rollT || 0) > 0.6 && Math.abs(p.rv || 0) < 6 && p.y >= f - 4)) { p.dead = true; this.explode(p.x, p.y, p.r, dmg, p.owner); }
   }
 
   private moleStep(p: Projectile): void {
@@ -944,11 +962,11 @@ export class Engine {
           S.booms.push({ x, y, r: p.r, t: 0, c: this.colorOf(o) }); this.audio.thud(); for (const k of S.tanks) k.rangeN = 0; break;
         }
         if (kk && !this.isBuried(kk)) {
-          if (p.sh === 'fling') { kk.moveDir = kk.x >= x ? 1 : -1; kk.moveLeft = this.rand(130, 180); kk.vy = -this.rand(150, 220); }
+          if (p.sh === 'fling') { this.launchTank(kk, -this.rand(210, 280), (kk.x >= x ? 1 : -1) * this.rand(270, 350), o); } // slingshot off across the terrain
           else if (p.sh === 'vacuum') { kk.moveDir = Math.sign(me.x - kk.x) || 1; kk.moveLeft = this.rand(90, 150); kk.vy = -this.rand(320, 400); }
           else if (p.sh === 'push') { kk.moveDir = kk.x >= me.x ? 1 : -1; kk.moveLeft = this.rand(70, 120); }
           else if (p.sh === 'rope') { kk.moveDir = Math.sign(me.x - kk.x) || 1; kk.moveLeft = clamp(Math.abs(me.x - kk.x) - 30, 20, 220); kk.vy = -70; kk.tetherFrom = o; }
-          else if (p.sh === 'flip') { kk.vy = -this.rand(380, 470); kk.moveDir = kk.x >= x ? 1 : -1; kk.moveLeft = this.rand(40, 80); kk.spin = 0.01; } // send it tumbling through the air
+          else if (p.sh === 'flip') { this.launchTank(kk, -this.rand(470, 560), (kk.x >= x ? 1 : -1) * this.rand(70, 130), o); } // send it tumbling end-over-end through the air
           else if (p.sh === 'wreck') { const dir = kk.x >= x ? 1 : -1, kb = kk; kk.moveDir = dir; kk.moveLeft = 70; this.after(0.55, () => { if (!kb.dead && !this.isBuried(kb)) { kb.moveDir = -dir; kb.moveLeft = 70; S.traces[kb.id] = null; } }); }
           else if (p.sh === 'knock') { this.carve(kk.x, kk.y + 12, 18, 0.3); kk.vy = Math.max(kk.vy, 120); }
           const lab: Record<string, string> = { fling: 'flung!', vacuum: 'pulled in!', push: 'shoved', rope: 'roped!', wreck: 'wrecked!', knock: 'slammed!', flip: 'flipped!' };
@@ -959,13 +977,16 @@ export class Engine {
         break;
       }
       case 'quake': {
+        // A LOCAL heave, not a whole-map shake: only tanks within the radius are affected, and they
+        // are thrown STRAIGHT UP (harder the nearer they are) to come down for fall damage.
+        const QR = 230;
         this.explode(x, y, Math.min(34, p.r), p.dmg, o, true);
-        for (const k of S.live) { if (k.id === o || this.isBuried(k)) continue; const dir = this.surfaceY(clamp(k.x - 34, 0, W - 1)) > this.surfaceY(clamp(k.x + 34, 0, W - 1)) ? -1 : 1; k.moveDir = dir; k.moveLeft = Math.max(k.moveLeft, this.rand(26, 64)); k.vy = Math.min(k.vy, -40); S.traces[k.id] = null; }
+        for (const k of S.live) { if (k.id === o || this.isBuried(k)) continue; const f = 1 - Math.abs(k.x - x) / QR; if (f <= 0) continue; this.launchTank(k, -(300 + 300 * f), this.rand(-26, 26) * f, o); }
         for (const k of S.tanks) k.rangeN = 0;
-        // a visible wave of dust rolling out across the whole surface
-        for (let i = 0; i < 100 && S.parts.length < 470; i++) { const sx = clamp(x + this.rand(-240, 240), 0, W - 1); S.parts.push(this.allocPart(sx, this.surfaceY(sx) - 3, this.rand(-30, 30), -this.rand(60, 160), this.rand(0.4, 0.95), S.pal.dust, this.rand(1.8, 3.4), false)); }
-        S.booms.push({ x, y: this.surfaceY(clamp(x, 0, W - 1)), r: 130, t: 0, c: this.colorOf(o), soft: true });
-        S.shake = 18; S.flash = Math.max(S.flash, 0.4); this.audio.boom(80);
+        // a wave of dust rolling out only within the shaken radius
+        for (let i = 0; i < 90 && S.parts.length < 470; i++) { const sx = clamp(x + this.rand(-QR, QR), 0, W - 1); S.parts.push(this.allocPart(sx, this.surfaceY(sx) - 3, this.rand(-30, 30), -this.rand(60, 170), this.rand(0.4, 0.95), S.pal.dust, this.rand(1.8, 3.4), false)); }
+        S.booms.push({ x, y: this.surfaceY(clamp(x, 0, W - 1)), r: QR * 0.7, t: 0, c: this.colorOf(o), soft: true });
+        S.shake = Math.min(18, S.shake + 11); S.flash = Math.max(S.flash, 0.3); this.audio.boom(80);
         break;
       }
       case 'build': {
@@ -993,7 +1014,15 @@ export class Engine {
       }
       case 'well':
         if (p.wl === 'chasm') { for (let dy = 0; dy < 40; dy += 8) this.carve(x, y + dy, 12, 0.1); S.holes.push({ x, y: y + 30, t: 0, owner: o, r: p.r, dmg: p.dmg }); }
-        else { S.holes.push({ x, y: y - 4, t: 0, owner: o, r: p.r, dmg: p.dmg }); this.after(1.6, () => { this.blob(x, y - 4, 20, 18, LOOSE, (c) => c === AIR); grid.touch(this.G, ((x - 22) / CELL) | 0, ((y - 22) / CELL) | 0, ((x + 22) / CELL) | 0, ((y + 14) / CELL) | 0); }); }
+        else {
+          // Gravity Grenade: the air-burst flings the nearest rival and tears a plume of earth skyward,
+          // then the torn dirt collapses into a floating well of rubble.
+          const kk = this.nearestRival(o, x), sy = this.surfaceY(clamp(x, 0, W - 1));
+          if (kk && !this.isBuried(kk)) this.launchTank(kk, -this.rand(340, 430), (kk.x >= x ? 1 : -1) * this.rand(70, 170), o);
+          for (let i = 0; i < 44 && S.parts.length < 470; i++) { const px = clamp(x + this.rand(-26, 26), 0, W - 1); S.parts.push(this.allocPart(px, this.surfaceY(px) - this.rand(0, 16), this.rand(-130, 130), -this.rand(180, 440), this.rand(0.5, 1.1), S.pal.dust, this.rand(2, 3.8), false)); }
+          this.carve(x, sy, 22, 0.3); S.booms.push({ x, y: sy, r: p.r, t: 0, c: this.colorOf(o), soft: true });
+          S.holes.push({ x, y: sy - 4, t: 0, owner: o, r: p.r, dmg: p.dmg }); this.after(1.6, () => { this.blob(x, sy - 4, 20, 18, LOOSE, (c) => c === AIR); grid.touch(this.G, ((x - 22) / CELL) | 0, ((sy - 22) / CELL) | 0, ((x + 22) / CELL) | 0, ((sy + 14) / CELL) | 0); });
+        }
         this.audio.zap();
         break;
       case 'elem':
@@ -1024,7 +1053,9 @@ export class Engine {
       }
       case 'bombard':
         boom();
-        for (let i = 0; i < 6; i++) this.after(0.2 + i * 0.12, () => { const from = this.pickOne([0, W]), tx = clamp(x + this.rand(-70, 70), 6, W - 6), ty = this.surfaceY(tx); this.spawn({ x: from, y: -20, vx: (tx - from) / 1.4, vy: Math.max(130, (ty + 20) / 1.4), owner: o, age: 1, r: p.r, dmg: p.dmg }); });
+        // The opening missile strikes the surface; every one after it bores down through the earth to
+        // dig out dug-in rivals.
+        for (let i = 0; i < 6; i++) this.after(0.2 + i * 0.12, () => { const from = this.pickOne([0, W]), tx = clamp(x + this.rand(-70, 70), 6, W - 6), ty = this.surfaceY(tx); this.spawn({ x: from, y: -20, vx: (tx - from) / 1.4, vy: Math.max(130, (ty + 20) / 1.4), owner: o, age: 1, r: p.r, dmg: p.dmg, bore: i ? 130 : 0, boreR: 5 }); });
         break;
       default:
         boom();
@@ -1037,14 +1068,16 @@ export class Engine {
     p.wormT = (p.wormT || 0) + DT;
     const tgt = this.nearestRival(p.owner, p.x), dir = p.dir || 1;
     if (p.wm === 'boring') {
-      if (!p.erupt) { p.x += dir * 150 * DT; if (tgt && Math.abs(tgt.x - p.x) < 18) p.erupt = true; p.y = Math.min((p.deep || p.y) + 44, p.y + 90 * DT); this.carve(p.x, p.y, 8, 0.12); if ((p.wormT || 0) > 1.2) p.erupt = true; }
+      // Gentle nudge: a limited pull toward the target rides on top of the fixed burrow speed, so a
+      // near-miss curves in to erupt under the rival without turning into an inescapable seeker.
+      if (!p.erupt) { p.x += (dir * 150 + (tgt ? clamp(tgt.x - p.x, -70, 70) : 0)) * DT; if (tgt && Math.abs(tgt.x - p.x) < 18) p.erupt = true; p.y = Math.min((p.deep || p.y) + 44, p.y + 90 * DT); this.carve(p.x, p.y, 8, 0.12); if ((p.wormT || 0) > 1.2) p.erupt = true; }
       else { p.y -= 210 * DT; this.carve(p.x, p.y, 9, 0.2); if (p.y <= this.surfaceY(clamp(p.x, 0, W - 1)) - 2) { p.dead = true; this.explode(p.x, p.y, p.r, p.dmg, p.owner); return; } }
     } else if (p.wm === 'wiggle') {
       p.x += (tgt ? Math.sign(tgt.x - p.x) : dir) * 160 * DT;
       const surf = this.surfaceY(clamp(p.x, 0, W - 1)); p.y = Math.max(surf + 14, Math.min(surf + 60, p.y + Math.sin((p.wormT || 0) * 10) * 60 * DT + 20 * DT));
       this.carve(p.x, p.y, 8, 0.12);
       if (tgt && Math.abs(tgt.x - p.x) < 12) { p.dead = true; this.explode(tgt.x, tgt.y - 6, p.r, p.dmg, p.owner); return; }
-    } else { p.x += dir * 240 * DT; p.y += Math.sin((p.wormT || 0) * 6) * 120 * DT; if (p.y > this.surfaceY(clamp(p.x, 0, W - 1))) this.carve(p.x, p.y, 10, 0.2); }
+    } else { p.x += (dir * 240 + (tgt ? clamp(tgt.x - p.x, -90, 90) : 0)) * DT; p.y += Math.sin((p.wormT || 0) * 6) * 120 * DT; if (p.y > this.surfaceY(clamp(p.x, 0, W - 1))) this.carve(p.x, p.y, 10, 0.2); }
     if (p.x < 3 || p.x > W - 4) { p.dead = true; this.explode(clamp(p.x, 4, W - 4), p.y, p.r, p.dmg, p.owner); return; }
     if (S.tickN % 3 === 0 && S.parts.length < 430) S.parts.push({ x: p.x, y: p.y, vx: this.rand(-30, 30), vy: -this.rand(40, 120), t: 0, life: 0.4, c: S.pal.dust, s: 2.5, spark: false });
     for (const k of S.live) { if (k.id === p.owner && (p.wormT || 0) < 0.3) continue; if (Math.abs(k.x - p.x) < 11 && Math.abs(k.y - 6 - p.y) < 34) { p.dead = true; this.explode(p.x, Math.min(p.y, k.y + 12), p.r, p.dmg, p.owner); return; } }
@@ -1054,14 +1087,15 @@ export class Engine {
   /** Spin Lasers: bouncing spheres that laser a rival the moment the line of sight is clear. */
   private spinStep(p: Projectile): void {
     const DT = 1 / 120, S = this.S;
-    if (p.life == null) { p.life = 1.7; p.zaps = 0; }
+    if (p.life == null) { p.life = 2.1; p.zaps = 0; }
     p.life -= DT;
     this.fly(p, p, S.wind, S.g);
     if (this.solidAt(p.x, p.y)) { const n = this.normalAt(p.x, p.y), dot = p.vx * n[0] + p.vy * n[1]; if (dot < 0) { p.vx -= 2 * dot * n[0]; p.vy -= 2 * dot * n[1]; } p.vx *= 0.82; p.vy *= 0.82; p.x += n[0] * 6; p.y += n[1] * 6; if (p.vy > -120) p.vy = -120; }
-    // Fires at most a few weak laser hits, and only with a clear line of sight (was badly overpowered).
-    if (S.tickN % 26 === 0 && (p.zaps || 0) < 4) {
+    // Lasers the nearest rival on a clear line of sight. Un-nerfed from its over-corrected low: fires
+    // more often, reaches a touch farther, and bites harder — but still needs line of sight each time.
+    if (S.tickN % 16 === 0 && (p.zaps || 0) < 7) {
       const k = this.nearestRival(p.owner, p.x), d = k ? Math.hypot(k.x - p.x, k.y - 7 - p.y) : 1e9;
-      if (k && d < 170) { const steps = Math.max(1, d / 6); let clear = true, rx = p.x, ry = p.y; const sx = (k.x - p.x) / steps, sy = (k.y - 7 - p.y) / steps; for (let i = 0; i < steps; i++) { rx += sx; ry += sy; if (this.solidAt(rx, ry)) { clear = false; break; } } if (clear) { this.bolt(p.x, p.y, k.x, k.y - 7, '#ff6b93', true); this.hurt(k, Math.max(4, Math.round(p.dmg * 0.5)), p.owner); p.zaps = (p.zaps || 0) + 1; this.audio.zap(); } }
+      if (k && d < 210) { const steps = Math.max(1, d / 6); let clear = true, rx = p.x, ry = p.y; const sx = (k.x - p.x) / steps, sy = (k.y - 7 - p.y) / steps; for (let i = 0; i < steps; i++) { rx += sx; ry += sy; if (this.solidAt(rx, ry)) { clear = false; break; } } if (clear) { this.bolt(p.x, p.y, k.x, k.y - 7, '#ff6b93', true); this.hurt(k, Math.max(7, Math.round(p.dmg * 0.75)), p.owner); p.zaps = (p.zaps || 0) + 1; this.audio.zap(); } }
     }
     if ((p.life || 0) <= 0 || p.x < 2 || p.x > this.W - 2) { p.dead = true; this.explode(p.x, p.y, 14, 5, p.owner); }
   }
@@ -1178,14 +1212,41 @@ export class Engine {
       else { t.x = nx; const g = this.solidFloor(nx, t.y); if (g < t.y) t.y = g; t.moveLeft -= step; if (t.moveLeft <= 0) { t.moveLeft = 0; this.ui.onSync(); } }
     }
     if (t.tetherFrom != null && t.moveLeft <= 0) t.tetherFrom = undefined; // rope let go
-    if (this.isBuried(t)) { t.vy = 0; t.falling = false; t.fallT = 0; t.afloat = false; return; }
+    if (this.isBuried(t)) { t.vy = 0; t.vx = 0; t.falling = false; t.fallT = 0; t.afloat = false; return; }
     const g = this.restY(t);
     if (t.afloat && t.vy >= 0) {
-      if (t.y > g + 0.5) { if (!this.solidAt(t.x, t.y - 20)) t.y = Math.max(g, t.y - 60 * DT); t.vy = 0; t.falling = false; t.fallT = 0; return; }
-      if (t.y >= g - 8) { t.y = Math.min(g, t.y + 40 * DT); t.vy = 0; t.falling = false; t.fallT = 0; return; }
+      if (t.y > g + 0.5) { if (!this.solidAt(t.x, t.y - 20)) t.y = Math.max(g, t.y - 60 * DT); t.vy = 0; t.vx = 0; t.falling = false; t.fallT = 0; return; }
+      if (t.y >= g - 8) { t.y = Math.min(g, t.y + 40 * DT); t.vy = 0; t.vx = 0; t.falling = false; t.fallT = 0; return; }
     }
-    if (t.y < g - 0.5) { t.vy += 700 * DT; t.y = Math.min(g, t.y + t.vy * DT); t.falling = true; t.fallT += DT; }
-    else { if (g < t.y) t.y = g; t.vy = 0; t.falling = false; t.fallT = 0; }
+    if (t.y < g - 0.5) {
+      t.vy += 700 * DT;
+      // Airborne horizontal travel: tanks thrown through the air (fling, backflip, earthquake,
+      // gravity grenade) carry a vx. Stop it at the map edge, a head-height wall, or another tank.
+      if (t.vx) {
+        const dir = Math.sign(t.vx), nx = t.x + t.vx * DT;
+        if (nx < 20 || nx > W - 20 || this.solidAt(nx + dir * 9, t.y - 16) || S.live.some((o) => o !== t && Math.abs(nx - o.x) < 24 && Math.abs(t.y - o.y) < 28)) t.vx = 0;
+        else t.x = nx;
+        t.vx *= 1 - 0.5 * DT; // light air drag
+      }
+      t.y = Math.min(g, t.y + t.vy * DT); t.falling = true; t.fallT += DT;
+    } else {
+      // Fall damage: a hard landing hurts, scaled by impact speed. The 360 px/s floor spares the
+      // small drops of ordinary cratering; real throws and cliff falls land well above it.
+      if (t.falling && t.vy > 360) {
+        this.hurt(t, clamp(Math.round((t.vy - 360) * 0.11), 1, 42), t.thrownBy ?? -1);
+        this.smokePuff(t.x, t.y - 6, 14, false); S.shake = Math.min(18, S.shake + 5); this.audio.thud();
+      }
+      if (g < t.y) t.y = g; t.vy = 0; t.vx = 0; t.falling = false; t.fallT = 0; t.thrownBy = undefined;
+    }
+  }
+
+  /** Throw a tank through the air: lift it off the deck so the ballistic step engages, then set its
+   *  airborne velocity. `by` credits any resulting fall damage to the thrower (−1 = environmental). */
+  private launchTank(k: Tank, vy: number, vx: number, by: number): void {
+    if (this.isBuried(k) || k.dead) return;
+    k.y -= 5; k.vy = vy; k.vx = vx; k.falling = true; k.fallT = 0;
+    k.moveLeft = 0; k.moveDir = Math.sign(vx) || k.moveDir; k.thrownBy = by; k.spin = 0.01;
+    this.S.traces[k.id] = null;
   }
 
   // ---- AI (src/d_ai_loop.js:2-125) ----
@@ -1440,7 +1501,8 @@ export class Engine {
     let scale = 1;
     if (S.slowT > 0) { S.slowT -= real; scale = 0.3; }
     S.z += ((S.slowT > 0 ? 1.14 : 1) - S.z) * Math.min(1, real * 7);
-    const dt = real * scale;
+    // GAME_SPEED runs the whole sim slightly faster; slow-mo (scale) still composes on top.
+    const dt = real * scale * GAME_SPEED;
     this.acc += dt; let n = 0;
     while (this.acc >= DT && n++ < 12) { this.tick(); this.acc -= DT; }
     if (this.acc > DT) this.acc = 0;
