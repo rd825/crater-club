@@ -131,6 +131,7 @@ export interface Projectile extends WeaponSpec {
   wormT?: number; // seconds this worm/boring round has been travelling
   erupt?: boolean; // boring missile: burrowed, now surging back up to the surface
   startX?: number; // launch x, for travel-distance limits
+  zaps?: number; // Spin Lasers: how many laser hits it has fired (capped)
 }
 
 export interface Boom {
