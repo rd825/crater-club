@@ -180,11 +180,11 @@ export function getIcons(): Record<string, string> {
     sandstone: (i) => i.ln(2, 21, 22, 21).col(A).dome(12, 21, 9).col(K).w(1).arc(12, 21, 6, PI, 0),
     grenadetowers: (i) => i.col(A).box(5, 9, 5, 12).box(14, 9, 5, 12).col(C).ball(12, 5, 2.4).ln(12, 5, 14, 2),
     // Terrain carve
-    trench: (i) => i.ln(2, 9, 9, 9, 9, 21, 15, 21, 15, 9, 22, 9).col(A).ln(12, 3, 12, 8).poly(9.6, 7, 14.4, 7, 12, 10),
+    matterblaster: (i) => i.col(B).burst(12, 12, 10.5, 5, 8).ball(12, 12, 3).col(C).ball(11, 11, 1.1).col(A).ring(12, 12, 10.5),
     spikepit: (i) => i.ln(2, 9, 7, 9, 9, 20, 15, 20, 17, 9, 22, 9).col(R).ln(9, 20, 10, 14).ln(12, 20, 12, 13).ln(15, 20, 14, 14),
     stripmine: (i) => i.col(A).ln(2, 8, 22, 8).dash(1).ln(2, 12, 22, 12).ln(2, 16, 22, 16).dash(0).col(C).poly(9, 20, 15, 20, 12, 23),
     sandblast: (i) => i.ln(2, 21, 22, 21).col(A).ball(5, 17, 1.6).ball(9, 14, 1.6).ball(13, 11, 1.6).ball(17, 9, 1.6).ball(8, 18, 1.4).ball(12, 15, 1.4).ball(16, 12, 1.4),
-    topsy: (i) => i.col(A).q(2, 18, 8, 10, 12, 16).q(12, 16, 16, 22, 22, 14).col(C).q(4, 11, 10, 6, 16, 10),
+    backflip: (i) => i.dash(1).arc(12, 17, 9, PI, TAU).dash(0).col(A).box(3, 15, 6, 4).box(15, 6, 6, 4).poly(21, 5, 24, 8, 20, 10),
     chasm: (i) => i.col(C).dash(1).ln(2, 7, 11, 11).dash(0).col(P).arc(12, 14, 8, 0.2, 2.6).arc(12, 14, 8, 3.5, 5.7).col(C).ball(12, 14, 2),
     gravity: (i) => i.col(P).ring(12, 12, 8).col(C).ball(12, 12, 2).ball(8, 9, 1.4).ball(16, 9, 1.4).ball(9, 16, 1.4).ball(15, 16, 1.4),
     // Elemental

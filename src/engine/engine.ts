@@ -913,10 +913,11 @@ export class Engine {
           if (p.sh === 'fling') { kk.moveDir = kk.x >= x ? 1 : -1; kk.moveLeft = this.rand(130, 180); kk.vy = -this.rand(150, 220); }
           else if (p.sh === 'vacuum') { kk.moveDir = Math.sign(me.x - kk.x) || 1; kk.moveLeft = this.rand(90, 150); kk.vy = -this.rand(320, 400); }
           else if (p.sh === 'push') { kk.moveDir = kk.x >= me.x ? 1 : -1; kk.moveLeft = this.rand(70, 120); }
-          else if (p.sh === 'rope') { kk.moveDir = Math.sign(me.x - kk.x) || 1; kk.moveLeft = clamp(Math.abs(me.x - kk.x) - 30, 20, 220); kk.vy = -70; }
+          else if (p.sh === 'rope') { kk.moveDir = Math.sign(me.x - kk.x) || 1; kk.moveLeft = clamp(Math.abs(me.x - kk.x) - 30, 20, 220); kk.vy = -70; kk.tetherFrom = o; }
+          else if (p.sh === 'flip') { kk.vy = -this.rand(380, 470); kk.moveDir = kk.x >= x ? 1 : -1; kk.moveLeft = this.rand(40, 80); }
           else if (p.sh === 'wreck') { const dir = kk.x >= x ? 1 : -1, kb = kk; kk.moveDir = dir; kk.moveLeft = 70; this.after(0.55, () => { if (!kb.dead && !this.isBuried(kb)) { kb.moveDir = -dir; kb.moveLeft = 70; S.traces[kb.id] = null; } }); }
           else if (p.sh === 'knock') { this.carve(kk.x, kk.y + 12, 18, 0.3); kk.vy = Math.max(kk.vy, 120); }
-          const lab: Record<string, string> = { fling: 'flung!', vacuum: 'pulled in!', push: 'shoved', rope: 'roped!', wreck: 'wrecked!', knock: 'slammed!' };
+          const lab: Record<string, string> = { fling: 'flung!', vacuum: 'pulled in!', push: 'shoved', rope: 'roped!', wreck: 'wrecked!', knock: 'slammed!', flip: 'flipped!' };
           if (lab[p.sh || '']) { this.floatText(kk, lab[p.sh || ''], this.colorOf(o)); S.booms.push({ x: kk.x, y: kk.y - 8, r: 22, t: 0, c: this.colorOf(o), soft: true }); }
           S.traces[kk.id] = null;
         }
@@ -927,6 +928,9 @@ export class Engine {
         this.explode(x, y, Math.min(34, p.r), p.dmg, o, true);
         for (const k of S.live) { if (this.isBuried(k)) continue; const dir = this.surfaceY(clamp(k.x - 34, 0, W - 1)) > this.surfaceY(clamp(k.x + 34, 0, W - 1)) ? -1 : 1; k.moveDir = dir; k.moveLeft = Math.max(k.moveLeft, this.rand(26, 64)); k.vy = Math.min(k.vy, -40); S.traces[k.id] = null; }
         for (const k of S.tanks) k.rangeN = 0;
+        // a visible wave of dust rolling out across the whole surface
+        for (let i = 0; i < 100 && S.parts.length < 470; i++) { const sx = clamp(x + this.rand(-240, 240), 0, W - 1); S.parts.push(this.allocPart(sx, this.surfaceY(sx) - 3, this.rand(-30, 30), -this.rand(60, 160), this.rand(0.4, 0.95), S.pal.dust, this.rand(1.8, 3.4), false)); }
+        S.booms.push({ x, y: this.surfaceY(clamp(x, 0, W - 1)), r: 130, t: 0, c: this.colorOf(o), soft: true });
         S.shake = 18; S.flash = Math.max(S.flash, 0.4); this.audio.boom(80);
         break;
       }
@@ -940,11 +944,17 @@ export class Engine {
       }
       case 'carve': {
         const g = this.G.g, cols = this.G.cols, rows = this.G.rows;
-        if (p.cv === 'trench') { for (let dy = 0; dy < 90; dy += 8) this.carve(x, y + dy, 13, 0.2); boom(); }
-        else if (p.cv === 'spikepit') { this.blob(x, y + 30, 26, 44, AIR, () => true); grid.touch(this.G, ((x - 28) / CELL) | 0, (y / CELL) | 0, ((x + 28) / CELL) | 0, ((y + 72) / CELL) | 0); this.explode(x, y, p.r, p.dmg, o, true); this.audio.thud(); }
-        else if (p.cv === 'strip') { const c0 = Math.max(0, ((x - 120) / CELL) | 0), c1 = Math.min(cols - 1, ((x + 120) / CELL) | 0); for (let c = c0; c <= c1; c++) { let r = 0; while (r < rows && !SOLID[g[r * cols + c]]) r++; for (let k = r; k < r + 4 && k < rows; k++) if (g[k * cols + c] !== ROCK) g[k * cols + c] = AIR; } grid.touch(this.G, c0 - 1, 0, c1 + 1, rows - 1); this.explode(x, y, p.r, p.dmg, o, true); this.audio.thud(); }
-        else if (p.cv === 'sandblast') { const dir = Math.sign(p.vx) || 1; for (let s = 0; s < 110; s += 10) { const ex = clamp(x + dir * s, 0, W - 1); this.carve(ex, this.surfaceY(ex) + 4, 12, 0.3); } for (const k of S.live) if (Math.sign(k.x - x) === dir && Math.abs(k.x - x) < 120 && !this.sameTeam(k.id, o)) this.hurt(k, p.dmg * 0.7, o); boom(); }
-        else { for (let c = Math.max(0, ((x - 44) / CELL) | 0); c <= Math.min(cols - 1, ((x + 44) / CELL) | 0); c++) for (let r = Math.max(0, ((y - 30) / CELL) | 0); r <= Math.min(rows - 1, ((y + 30) / CELL) | 0); r++) { const v = g[r * cols + c]; if (v === ROCK) continue; if (((c + r) & 1) === 0) g[r * cols + c] = v === AIR ? DIRT : AIR; } grid.touch(this.G, ((x - 46) / CELL) | 0, ((y - 32) / CELL) | 0, ((x + 46) / CELL) | 0, ((y + 32) / CELL) | 0); this.explode(x, y, p.r, p.dmg, o, true); this.audio.thud(); }
+        if (p.cv === 'spikepit') { this.blob(x, y + 30, 26, 44, AIR, () => true); grid.touch(this.G, ((x - 28) / CELL) | 0, (y / CELL) | 0, ((x + 28) / CELL) | 0, ((y + 72) / CELL) | 0); this.explode(x, y, p.r, p.dmg, o, true); this.audio.thud(); }
+        else if (p.cv === 'strip') {
+          // A wide sheet of sand peels the top off the ground and scours every tank standing on it.
+          const c0 = Math.max(0, ((x - 150) / CELL) | 0), c1 = Math.min(cols - 1, ((x + 150) / CELL) | 0);
+          for (let c = c0; c <= c1; c++) { let r = 0; while (r < rows && !SOLID[g[r * cols + c]]) r++; for (let k = r; k < r + 8 && k < rows; k++) if (g[k * cols + c] !== ROCK) g[k * cols + c] = AIR; }
+          grid.touch(this.G, c0 - 1, 0, c1 + 1, rows - 1);
+          for (const k of S.live) if (Math.abs(k.x - x) < 150 && !this.sameTeam(k.id, o)) this.hurt(k, p.dmg, o);
+          for (let i = 0; i < 100 && S.parts.length < 470; i++) { const sx = clamp(x + this.rand(-150, 150), 0, W - 1); S.parts.push(this.allocPart(sx, this.surfaceY(sx) - 4, this.rand(-50, 50), -this.rand(70, 200), this.rand(0.35, 0.85), S.pal.dust, this.rand(1.8, 3.2), false)); }
+          S.booms.push({ x, y, r: 70, t: 0, c: this.colorOf(o), soft: true }); S.shake = Math.min(18, S.shake + 7); this.audio.thud();
+        }
+        else { const dir = Math.sign(p.vx) || 1; for (let s = 0; s < 110; s += 10) { const ex = clamp(x + dir * s, 0, W - 1); this.carve(ex, this.surfaceY(ex) + 4, 12, 0.3); } for (const k of S.live) if (Math.sign(k.x - x) === dir && Math.abs(k.x - x) < 120 && !this.sameTeam(k.id, o)) this.hurt(k, p.dmg * 0.7, o); boom(); }
         break;
       }
       case 'well':
@@ -957,12 +967,20 @@ export class Engine {
         else if (p.el === 'spark') { boom(); for (let i = 0; i < 60; i++) S.bits.push({ x: x + this.rand(-6, 6), y: y - 6, vx: this.rand(-180, 180), vy: -this.rand(120, 320), t: LAVA }); for (let i = 0; i < 16 && S.parts.length < 480; i++) S.parts.push(this.allocPart(x, y, this.rand(-160, 160), -this.rand(120, 260), this.rand(0.3, 0.7), '#ffd98a', 1.8, true)); this.audio.sizzle(); }
         else if (p.el === 'putty') { boom(); S.bombs.push({ x, y, tank: -1, fuse: 9999, owner: o, r: p.r, dmg: p.dmg, prox: true, zap: true }); this.audio.pop(); }
         else if (p.el === 'mud') { boom(); for (let dy = 0; dy < 30; dy += 8) this.carve(x, y + dy, 12, 0.1); for (let j = 0; j < 5; j++) this.after(j * 0.09, () => { for (let i = 0; i < 40; i++) S.bits.push({ x: x + this.rand(-10, 10), y: y - this.rand(0, 8), vx: this.rand(-80, 80), vy: -this.rand(200, 460), t: WATER }); }); this.audio.splash(); }
+        else if (p.el === 'matter') {
+          // Matter Blaster: draw the nearby ground into a bright core, then let go in one huge blast.
+          for (let i = 0; i < 46 && S.parts.length < 470; i++) { const a = this.rand(0, 6.28), d = this.rand(36, 96); S.parts.push(this.allocPart(x + Math.cos(a) * d, y + Math.sin(a) * d, -Math.cos(a) * d * 1.7, -Math.sin(a) * d * 1.7, this.rand(0.26, 0.55), '#cfeaff', 2.4, true)); }
+          this.carve(x, y, 46, 0.2, true);
+          S.booms.push({ x, y, r: 26, t: 0, c: '#dff2ff', soft: true });
+          this.after(0.3, () => { this.explode(x, y, p.r, p.dmg, o); S.flash = Math.max(S.flash, 0.6); });
+          this.audio.zap();
+        }
         else { boom(); for (const k of S.live) if (Math.hypot(k.x - x, k.y - 7 - y) < p.r + 20 && !this.sameTeam(k.id, o)) { k.shield = 0; k.burning = 2; this.floatText(k, 'exposed', '#ff9a6b'); } }
         break;
       case 'glue': {
         boom();
         const kk = tank && !this.sameTeam(tank.id, o) ? tank : this.nearestRival(o, x);
-        if (kk && !this.sameTeam(kk.id, o)) { kk.rooted = 1; kk.moveLeft = 0; this.floatText(kk, 'stuck!', '#9fd4f0'); S.booms.push({ x: kk.x, y: kk.y - 8, r: 20, t: 0, c: '#9fd4f0', soft: true }); }
+        if (kk && !this.sameTeam(kk.id, o)) { kk.rooted = 1; kk.moveLeft = 0; this.floatText(kk, 'stuck!', '#9fd4f0'); S.booms.push({ x: kk.x, y: kk.y - 8, r: 20, t: 0, c: '#9fd4f0', soft: true }); for (let i = 0; i < 16 && S.parts.length < 470; i++) S.parts.push(this.allocPart(kk.x + this.rand(-11, 11), kk.y - this.rand(0, 14), this.rand(-24, 24), -this.rand(10, 50), this.rand(0.4, 0.9), '#7fd0ff', this.rand(2, 3.4), false)); }
         break;
       }
       case 'bombard':
@@ -1119,6 +1137,7 @@ export class Engine {
       if (nx < 20 || nx > W - 20 || blocked || this.isBuried(t) || this.solidAt(nx + t.moveDir * 9, t.y - 10)) { t.moveLeft = 0; this.ui.onSync(); }
       else { t.x = nx; const g = this.solidFloor(nx, t.y); if (g < t.y) t.y = g; t.moveLeft -= step; if (t.moveLeft <= 0) { t.moveLeft = 0; this.ui.onSync(); } }
     }
+    if (t.tetherFrom != null && t.moveLeft <= 0) t.tetherFrom = undefined; // rope let go
     if (this.isBuried(t)) { t.vy = 0; t.falling = false; t.fallT = 0; t.afloat = false; return; }
     const g = this.restY(t);
     if (t.afloat && t.vy >= 0) {
@@ -1295,7 +1314,7 @@ export class Engine {
       for (const hl of S.holes) {
         hl.t += DT;
         if (S.tickN % 6 === 0) this.carve(hl.x, hl.y, 14 + hl.t * 23, 0);
-        for (const k of S.live) { const dx = hl.x - k.x; if (Math.abs(dx) < 240 && Math.abs(dx) > 14 && !this.isBuried(k)) { k.moveDir = Math.sign(dx); k.moveLeft = Math.max(k.moveLeft, 1.5); S.traces[k.id] = null; } }
+        for (const k of S.live) { const dx = hl.x - k.x; if (Math.abs(dx) < 240 && Math.abs(dx) > 12 && !this.isBuried(k)) { k.moveDir = Math.sign(dx); k.moveLeft = Math.max(k.moveLeft, clamp((240 - Math.abs(dx)) / 28, 1.5, 9)); S.traces[k.id] = null; } } // haul them to the middle so the pop connects
         if (S.tickN % 3 === 0 && S.parts.length < 480) { const a = this.rand(0, 6.28), d = this.rand(40, 130); S.parts.push(this.allocPart(hl.x + Math.cos(a) * d, hl.y + Math.sin(a) * d, -Math.cos(a) * d * 2.2, -Math.sin(a) * d * 2.2 - 120, 0.42, '#c4a1ff', 2.5, false)); }
       }
       const done = S.holes.filter((hl) => hl.t >= 2);

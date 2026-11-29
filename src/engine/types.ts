@@ -90,6 +90,8 @@ export interface Tank {
   rooted?: number;
   /** Turns of fire damage-over-time remaining (Barrier-Be-Gone, charged residue). */
   burning?: number;
+  /** While being dragged by Danger Rope: the id of the tank reeling it in (drawn as a live rope). */
+  tetherFrom?: number;
   pending: string | null;
   recoil: number;
   /** Which ground-shaping tools this tank has already spent this match (each tool is once per match). */

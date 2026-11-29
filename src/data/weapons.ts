@@ -73,11 +73,12 @@ export interface WeaponSpec {
   kind?: WeaponKind;
   self?: SelfKind;
   // ---- second-fifty sub-modes & flags (Pocket Tanks packs) ----
-  sh?: 'fling' | 'vacuum' | 'knock' | 'sinker' | 'bump' | 'wreck' | 'rope' | 'push';
+  sh?: 'fling' | 'vacuum' | 'knock' | 'sinker' | 'bump' | 'wreck' | 'rope' | 'push' | 'flip';
   bd?: 'rampart' | 'concrete' | 'sandstone' | 'towers' | 'snowcone';
-  cv?: 'trench' | 'spikepit' | 'strip' | 'sandblast' | 'topsy';
+  cv?: 'spikepit' | 'strip' | 'sandblast';
   wl?: 'chasm' | 'gravity';
-  el?: 'goo' | 'spark' | 'putty' | 'mud' | 'purge';
+  el?: 'goo' | 'spark' | 'putty' | 'mud' | 'purge' | 'matter';
+  tint?: string; // override projectile colour (e.g. rocky brown for Sticks & Stones)
   wm?: 'booster' | 'wiggle' | 'boring';
   charge?: boolean; // overcharge: damage scales with the power the shot was fired at
   battery?: boolean; // drops a lightning bolt at every bounce
@@ -135,7 +136,7 @@ export const WEAPONS: Record<string, Weapon> = {
   marbles: { name: 'Marbles', desc: 'Four rollers that fan out and chase the slope.', rating: 3, spec: { r: 28, dmg: 13, roll: true }, fan: [-7, -2.5, 2.5, 7] },
   double: { name: 'Double Tap', desc: 'Two shells on the same line. The second lands in the crater of the first.', rating: 3.2, spec: { r: 42, dmg: 20 }, repeat: 2, gap: 0.3, jitter: 0 },
   stutter: { name: 'Stutter Gun', desc: 'Eight small rounds in a quick, shaky burst that chews through cover.', rating: 3, spec: { r: 18, dmg: 8 }, repeat: 8, gap: 0.1, jitter: 1.6 },
-  hole: { name: 'Black Hole', desc: 'Opens a singularity that eats the ground and drags tanks in, then pops.', rating: 3.8, spec: { r: 60, dmg: 20, kind: 'hole', danger: 210 } },
+  hole: { name: 'Black Hole', desc: 'Opens a singularity that eats the ground and hauls tanks into the middle, then pops hard.', rating: 3.9, spec: { r: 60, dmg: 32, kind: 'hole', danger: 210 } },
   swarm: { name: 'Hornet Nest', desc: 'Cracks open and releases eight hornets that chase the nearest rival. Ground stops them.', rating: 3.2, spec: { r: 20, dmg: 6, kind: 'swarm', danger: 90 } },
   hiccup: { name: 'Hiccup Gas', desc: 'Any tank caught in the cloud fires its next shot inverted: mirrored angle and flipped power.', rating: 2.6, spec: { r: 20, dmg: 6, kind: 'hiccup', danger: 90 } },
   bubble: { name: 'Soap Bubble', desc: 'Fires nothing. Wraps your tank in a bubble that blocks the next hit entirely, then pops.', rating: 1.6, spec: { r: 0, dmg: 0, self: 'bubble' } },
@@ -176,14 +177,14 @@ export const WEAPONS: Record<string, Weapon> = {
   sandstone: { name: 'Sandstone', desc: 'A sand-and-chemical slurry that hardens into a dome of cover where it lands.', rating: 2.2, spec: { r: 24, dmg: 6, kind: 'build', bd: 'sandstone' } },
   grenadetowers: { name: 'Grenade Towers', desc: 'Raises two walls that lob live grenades while they build.', rating: 3.3, spec: { r: 40, dmg: 18, kind: 'build', bd: 'towers', danger: 90 } },
 
-  // Terrain carve — remove ground
-  trench: { name: 'Trench', desc: 'Cuts a deep, narrow trench right where it lands.', rating: 2.6, spec: { r: 30, dmg: 12, kind: 'carve', cv: 'trench' } },
+  // Ground attacks that still deal damage
+  matterblaster: { name: 'Matter Blaster', desc: 'Draws the surrounding dirt into a core, then lets go in one enormous energy blast.', rating: 4, spec: { r: 72, dmg: 42, kind: 'elem', el: 'matter', danger: 130 } },
   spikepit: { name: 'Spike Pit', desc: 'Digs a deep pit with a nasty surprise waiting at the bottom.', rating: 3.2, spec: { r: 40, dmg: 24, kind: 'carve', cv: 'spikepit', danger: 90 } },
-  stripmine: { name: 'Strip Mine', desc: 'Peels a wide, thin layer off the surface, scouring the tanks standing on it.', rating: 2.8, spec: { r: 30, dmg: 12, kind: 'carve', cv: 'strip', danger: 100 } },
+  stripmine: { name: 'Strip Mine', desc: 'A wide wave of sand that strips the surface away and scours every tank standing on it.', rating: 3.1, spec: { r: 36, dmg: 20, kind: 'carve', cv: 'strip', danger: 100 } },
   sandblast: { name: 'Sand Blast', desc: 'A high-speed wave of sand that erodes the terrain and scours tanks.', rating: 3, spec: { r: 28, dmg: 16, kind: 'carve', cv: 'sandblast' } },
-  topsy: { name: 'Topsy-Turvy', desc: 'Twists a patch of terrain into a churned, lumpy trap.', rating: 2.6, spec: { r: 40, dmg: 12, kind: 'carve', cv: 'topsy', danger: 90 } },
-  chasm: { name: 'Chasm', desc: 'Tunnels underground, then opens a gaping hole that hauls tanks into it.', rating: 3.8, spec: { r: 60, dmg: 18, kind: 'well', wl: 'chasm', danger: 200 } },
-  gravity: { name: 'Gravity Grenade', desc: 'Crushes all the dirt and tanks at the mark into a sphere of floating rubble.', rating: 3.7, spec: { r: 50, dmg: 20, kind: 'well', wl: 'gravity', danger: 170 } },
+  backflip: { name: 'Backflip', desc: 'Catches the nearest rival and sends it spinning end-over-end through the air.', rating: 3.3, spec: { r: 28, dmg: 18, kind: 'shove', sh: 'flip' } },
+  chasm: { name: 'Chasm', desc: 'Tunnels underground, then opens a gaping hole that drags tanks together and crushes them.', rating: 3.9, spec: { r: 62, dmg: 30, kind: 'well', wl: 'chasm', danger: 200 } },
+  gravity: { name: 'Gravity Grenade', desc: 'Crushes all the dirt and tanks at the mark into a sphere of floating rubble.', rating: 3.8, spec: { r: 54, dmg: 32, kind: 'well', wl: 'gravity', danger: 170 } },
 
   // Elemental & lingering hazards
   gammagoo: { name: 'Gamma Goo', desc: 'Melts the terrain into a glowing radioactive puddle that burns anything in it.', rating: 3.4, spec: { r: 34, dmg: 16, kind: 'elem', el: 'goo', danger: 100 } },
@@ -198,7 +199,7 @@ export const WEAPONS: Record<string, Weapon> = {
   dangerrope: { name: 'Danger Rope', desc: 'An electrified rope lassos the nearest rival and drags it toward you.', rating: 3.3, spec: { r: 24, dmg: 16, kind: 'shove', sh: 'rope' } },
 
   // Auto-target energy (easy to aim)
-  turbocannon: { name: 'Turbo Cannon', desc: 'Fast energy bolts that auto-centre on the nearest rival.', rating: 3.7, spec: { r: 26, dmg: 22, straight: true, homing: true, beam: true } },
+  turbocannon: { name: 'Turbo Cannon', desc: 'Fast energy bolts that auto-centre on the nearest rival and phase through any hill in the way.', rating: 3.7, spec: { r: 26, dmg: 22, straight: true, homing: true, ghost: true, beam: true } },
   neutron: { name: 'Neutron Beam', desc: 'An unstoppable beam that locks a rival and pierces every tank and hill between.', rating: 3.9, spec: { r: 24, dmg: 30, straight: true, ghost: true, homing: true, beam: true } },
   howitzer: { name: 'Howitzer', desc: 'A cannon-launched guided shell with pinpoint accuracy that digs in before it blows.', rating: 3.6, spec: { r: 40, dmg: 26, homing: true, pierce: true, beam: true } },
   displacer: { name: 'Displacer Beam', desc: 'A wide beam that phases through dirt but shoves every tank it touches back.', rating: 3.2, spec: { r: 24, dmg: 10, straight: true, bore: 100000, boreR: 5, kind: 'shove', sh: 'push', beam: true } },
@@ -221,7 +222,7 @@ export const WEAPONS: Record<string, Weapon> = {
   flyingwall: { name: 'Flying Wall', desc: 'An expanding line of shells that fly out in formation.', rating: 3.3, spec: { r: 28, dmg: 14, straight: true, line: 5, danger: 90 } },
   bombardment: { name: 'Bombardment', desc: 'Calls down a volley of cruise missiles from every corner of the sky.', rating: 3.8, spec: { r: 30, dmg: 14, kind: 'bombard', danger: 160 } },
   sixshooter: { name: 'Six Shooter', desc: 'Rapid-fire trick bullets that skip once and explode on the second impact.', rating: 3.2, spec: { r: 26, dmg: 14, skip: 1 }, repeat: 6, gap: 0.12, jitter: 1.5 },
-  sticksstones: { name: 'Sticks & Stones', desc: 'Flings a scatter of boulders and dynamite that roll downhill and blow.', rating: 3.3, spec: { r: 26, dmg: 14, roll: true }, pellets: 5 },
+  sticksstones: { name: 'Sticks & Stones', desc: 'Flings a scatter of heavy boulders that tumble downhill and crush what they roll over.', rating: 3.3, spec: { r: 30, dmg: 15, roll: true, tint: '#b2855a' }, pellets: 5 },
 
   // Special
   bumperbowling: { name: 'Bumper Bowling', desc: 'A frenetic cannonball that hits harder the more power you fire it with.', rating: 3.3, spec: { r: 40, dmg: 18, charge: true } },
