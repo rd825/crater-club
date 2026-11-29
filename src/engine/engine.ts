@@ -131,7 +131,7 @@ export class Engine {
       demo, sandbox, taken: [], shotDmg: 0, cfg, env, pal: b, sky: TIMES[env.time], g: b.space ? 150 : 300, vel: b.space ? 7 * Math.SQRT1_2 : 7,
       health, per: health ? ARSENAL : cfg.volleys, teams, teamOf: cfg.players.map((_p, i) => (teams ? (i < n / 2 ? 0 : 1) : i)),
       tanks: [], live: [], scores: [], shots: [], turn: 0, round: 1, phase: 'aim', wind: 0, lastId: null,
-      projs: [], events: [], parts: [], floats: [], booms: [], bolts: [], props: [], drops: [], holes: [], bombs: [], smokes: [], puffs: [], bits: [], sources: [],
+      projs: [], events: [], parts: [], floats: [], booms: [], bolts: [], props: [], drops: [], holes: [], bombs: [], smokes: [], goos: [], puffs: [], bits: [], sources: [],
       flash: 0, shake: 0, time: 0, tickN: 0, settleT: 0, flowT: 0, hazardDone: true, burnDone: true, slowT: 0, z: 1, zx: W / 2, zy: H / 2, dramaAt: 0,
       traces: [], marks: [], tracerRound: !demo && !sandbox, curTrace: [], pool: [], pickTurn: 0, aiPlan: null, banner: null,
       maxHold: 1, precip: null,
@@ -300,6 +300,7 @@ export class Engine {
     if (S.sandbox) {
       for (const m of S.smokes) m.turns--;
       S.smokes = S.smokes.filter((m) => m.turns > 0);
+      S.goos = S.goos.filter((g) => --g.turns > 0);
       for (let i = 1; i <= n; i++) { const k = (prev + i) % n; if (!S.tanks[k].isAI) { S.turn = k; break; } }
       S.round++; this.rollWind(true); this.startAim(); return;
     }
@@ -310,6 +311,7 @@ export class Engine {
     }
     for (const m of S.smokes) m.turns--;
     S.smokes = S.smokes.filter((m) => m.turns > 0);
+    S.goos = S.goos.filter((g) => --g.turns > 0);
     if (S.health ? new Set(S.live.map((t) => S.teamOf[t.id])).size <= 1 : S.shots.every((v) => v === 0)) return this.gameOver();
     let next = -1;
     for (let i = 1; i <= n; i++) { const k = (prev + i) % n; if (!S.tanks[k].dead && (S.health || S.shots[k] > 0)) { next = k; break; } }
@@ -371,7 +373,7 @@ export class Engine {
     if (S.demo) { this.stable = {}; return; }
     this.stable = {
       v: 5, seed: S.cfg.seed, cfg: S.cfg, env: S.env, tracer: S.tracerRound, marks: S.marks, grid: grid.encodeGrid(this.G),
-      scores: S.scores.slice(), turn: S.turn, round: S.round, shots: S.shots.slice(), wind: S.wind, props: S.props, bombs: S.bombs, smokes: S.smokes, lastId: S.lastId,
+      scores: S.scores.slice(), turn: S.turn, round: S.round, shots: S.shots.slice(), wind: S.wind, props: S.props, bombs: S.bombs, smokes: S.smokes, goos: S.goos, lastId: S.lastId,
       tanks: S.tanks.map((t) => ({ x: t.x, y: t.y, angle: t.angle, power: t.power, weapons: t.weapons.slice(), sel: t.sel, fuel: t.fuel, hp: t.hp, dead: t.dead, shield: t.shield, hiccup: t.hiccup, rooted: t.rooted || 0, burning: t.burning || 0, usedShapes: t.usedShapes.slice() })),
     };
   }
@@ -384,7 +386,7 @@ export class Engine {
     S.tracerRound = !!d.tracer;
     this.G = grid.makeGrid(this.W, H); grid.decodeGrid(this.G, d.grid as number[]); this.G.act = [0, 0, this.G.cols - 1, this.G.rows - 1];
     S.scores = d.scores as number[]; S.turn = d.turn as number; S.round = (d.round as number) || 1; S.shots = d.shots as number[]; S.wind = d.wind as number;
-    S.props = (d.props as Game['props']) || []; S.bombs = (d.bombs as Game['bombs']) || []; S.smokes = (d.smokes as Game['smokes']) || []; S.lastId = (d.lastId as string) || null;
+    S.props = (d.props as Game['props']) || []; S.bombs = (d.bombs as Game['bombs']) || []; S.smokes = (d.smokes as Game['smokes']) || []; S.goos = (d.goos as Game['goos']) || []; S.lastId = (d.lastId as string) || null;
     const cfg = d.cfg as MatchConfig, savedTanks = d.tanks as Partial<Tank>[];
     S.tanks = savedTanks.map((t, i) => Object.assign(this.mkTank(i, t.x!, cfg.players[i].type, cfg.health), t));
     S.live = S.tanks.filter((t) => !t.dead);
@@ -527,10 +529,9 @@ export class Engine {
     if (t.hiccup) { t.hiccup = false; t.angle = clamp(180 - t.angle, AMIN, AMAX); t.power = clamp(105 - t.power, 5, 100); this.floatText(t, 'hic!', '#a6e86a'); }
     if (sp.self === 'bubble') {
       t.shield = 1; S.booms.push({ x: t.x, y: t.y - 8, r: 26, t: 0, c: '#bfe8ff', soft: true }); this.audio.pop();
-    } else if (this.selfAction(t, sp)) {
-      // Rampart handled its own effect (raise a wall in place); no projectile volley.
     } else {
       if (sp.rise) this.raiseFirer(t); // Upheaval: climb out of cover before the beam
+      if (sp.wall) { this.raiseFirer(t); for (const b of this.wallBoxes(t)) this.fillCells(b[0], b[1], b[2], b[3], BUILT, grid.notSolid); this.audio.thud(); } // Rampart: wall up, then fire a shell
       const shoot = (first: boolean) => {
         if (t.dead) return;
         const j = off + (first ? 0 : this.rand(-1, 1) * (w.jitter || 0));
@@ -562,27 +563,13 @@ export class Engine {
     t.y = r0 * CELL; t.vy = 0; t.falling = false; this.debris(t.x, t.y + 24, 36, S.pal.dust);
   }
 
-  /** Rampart: raise a wall and climb onto it, in place (the one firer-centric weapon left — the
-   *  "move my tank elsewhere" weapons were cut). Returns true when it handled the shot. */
-  private selfAction(t: Tank, sp: WeaponSpec): boolean {
-    const S = this.S;
-    if (sp.kind === 'build' && sp.bd === 'rampart') {
-      this.raiseFirer(t);
-      for (const b of this.wallBoxes(t)) this.fillCells(b[0], b[1], b[2], b[3], BUILT, grid.notSolid);
-      S.booms.push({ x: t.x, y: t.y - 7, r: 26, t: 0, c: t.color, soft: true });
-      for (const k of S.tanks) k.rangeN = 0; S.traces[t.id] = null; this.audio.thud();
-      return true;
-    }
-    return false;
-  }
-
   private fly(p: Projectile, spec: WeaponSpec, wind: number, g: number): void {
     const DT = 1 / 120, pvy = p.vy;
     if (!spec.straight) { p.vy += g * DT; p.vx += wind * DT; }
     if (pvy < 0 && p.vy >= 0) { if (spec.boom) p.vx = -p.vx; if (spec.plumb) p.vx = 0; }
     if (spec.chute && p.vy > 0) { if (p.vy > 75) p.vy = 75; p.vx += wind * 2 * DT; p.vx *= 1 - 0.8 * DT; }
     p.x += p.vx * DT; p.y += p.vy * DT;
-    if (spec.walls) { if (p.x < 0 && p.vx < 0) { p.x = -p.x; p.vx *= -0.9; } else if (p.x > this.W && p.vx > 0) { p.x = 2 * this.W - p.x; p.vx *= -0.9; } }
+    if (spec.walls) { if (p.x < 0 && p.vx < 0) { p.x = -p.x; p.vx *= -0.9; } else if (p.x > this.W && p.vx > 0) { p.x = 2 * this.W - p.x; p.vx *= -0.9; } if (p.y < 0 && p.vy < 0) { p.y = -p.y; p.vy *= -0.9; } } // bounce off side walls AND the ceiling
     if (spec.warp) { if (p.x < 0 || p.x > this.W) { p.x = (p.x + this.W) % this.W; if (p.trail) p.trail.length = 0; } } // Warp Missiles: wrap the screen edges
   }
 
@@ -914,7 +901,7 @@ export class Engine {
           else if (p.sh === 'vacuum') { kk.moveDir = Math.sign(me.x - kk.x) || 1; kk.moveLeft = this.rand(90, 150); kk.vy = -this.rand(320, 400); }
           else if (p.sh === 'push') { kk.moveDir = kk.x >= me.x ? 1 : -1; kk.moveLeft = this.rand(70, 120); }
           else if (p.sh === 'rope') { kk.moveDir = Math.sign(me.x - kk.x) || 1; kk.moveLeft = clamp(Math.abs(me.x - kk.x) - 30, 20, 220); kk.vy = -70; kk.tetherFrom = o; }
-          else if (p.sh === 'flip') { kk.vy = -this.rand(380, 470); kk.moveDir = kk.x >= x ? 1 : -1; kk.moveLeft = this.rand(40, 80); }
+          else if (p.sh === 'flip') { kk.vy = -this.rand(380, 470); kk.moveDir = kk.x >= x ? 1 : -1; kk.moveLeft = this.rand(40, 80); kk.spin = 0.01; } // send it tumbling through the air
           else if (p.sh === 'wreck') { const dir = kk.x >= x ? 1 : -1, kb = kk; kk.moveDir = dir; kk.moveLeft = 70; this.after(0.55, () => { if (!kb.dead && !this.isBuried(kb)) { kb.moveDir = -dir; kb.moveLeft = 70; S.traces[kb.id] = null; } }); }
           else if (p.sh === 'knock') { this.carve(kk.x, kk.y + 12, 18, 0.3); kk.vy = Math.max(kk.vy, 120); }
           const lab: Record<string, string> = { fling: 'flung!', vacuum: 'pulled in!', push: 'shoved', rope: 'roped!', wreck: 'wrecked!', knock: 'slammed!', flip: 'flipped!' };
@@ -926,7 +913,7 @@ export class Engine {
       }
       case 'quake': {
         this.explode(x, y, Math.min(34, p.r), p.dmg, o, true);
-        for (const k of S.live) { if (this.isBuried(k)) continue; const dir = this.surfaceY(clamp(k.x - 34, 0, W - 1)) > this.surfaceY(clamp(k.x + 34, 0, W - 1)) ? -1 : 1; k.moveDir = dir; k.moveLeft = Math.max(k.moveLeft, this.rand(26, 64)); k.vy = Math.min(k.vy, -40); S.traces[k.id] = null; }
+        for (const k of S.live) { if (k.id === o || this.isBuried(k)) continue; const dir = this.surfaceY(clamp(k.x - 34, 0, W - 1)) > this.surfaceY(clamp(k.x + 34, 0, W - 1)) ? -1 : 1; k.moveDir = dir; k.moveLeft = Math.max(k.moveLeft, this.rand(26, 64)); k.vy = Math.min(k.vy, -40); S.traces[k.id] = null; }
         for (const k of S.tanks) k.rangeN = 0;
         // a visible wave of dust rolling out across the whole surface
         for (let i = 0; i < 100 && S.parts.length < 470; i++) { const sx = clamp(x + this.rand(-240, 240), 0, W - 1); S.parts.push(this.allocPart(sx, this.surfaceY(sx) - 3, this.rand(-30, 30), -this.rand(60, 160), this.rand(0.4, 0.95), S.pal.dust, this.rand(1.8, 3.4), false)); }
@@ -963,7 +950,12 @@ export class Engine {
         this.audio.zap();
         break;
       case 'elem':
-        if (p.el === 'goo') { boom(); const n = S.precip === 'rain' ? 90 : 170; for (let i = 0; i < n; i++) S.bits.push({ x: x + this.rand(-10, 10), y: y - 6 - this.rand(0, 12), vx: this.rand(-130, 130), vy: -this.rand(60, 240), t: LAVA }); this.audio.sizzle(); }
+        if (p.el === 'goo') {
+          boom(); // melt a crater
+          const gx = clamp(x, 0, W - 1); S.goos.push({ x: gx, y: this.surfaceY(gx), r: p.r + 20, turns: S.live.length * 2 });
+          for (let i = 0; i < 46 && S.parts.length < 470; i++) S.parts.push(this.allocPart(x + this.rand(-16, 16), y - this.rand(0, 14), this.rand(-130, 130), -this.rand(60, 230), this.rand(0.4, 1), '#9be86a', this.rand(2, 3.6), true));
+          this.audio.sizzle();
+        }
         else if (p.el === 'spark') { boom(); for (let i = 0; i < 60; i++) S.bits.push({ x: x + this.rand(-6, 6), y: y - 6, vx: this.rand(-180, 180), vy: -this.rand(120, 320), t: LAVA }); for (let i = 0; i < 16 && S.parts.length < 480; i++) S.parts.push(this.allocPart(x, y, this.rand(-160, 160), -this.rand(120, 260), this.rand(0.3, 0.7), '#ffd98a', 1.8, true)); this.audio.sizzle(); }
         else if (p.el === 'putty') { boom(); S.bombs.push({ x, y, tank: -1, fuse: 9999, owner: o, r: p.r, dmg: p.dmg, prox: true, zap: true }); this.audio.pop(); }
         else if (p.el === 'mud') { boom(); for (let dy = 0; dy < 30; dy += 8) this.carve(x, y + dy, 12, 0.1); for (let j = 0; j < 5; j++) this.after(j * 0.09, () => { for (let i = 0; i < 40; i++) S.bits.push({ x: x + this.rand(-10, 10), y: y - this.rand(0, 8), vx: this.rand(-80, 80), vy: -this.rand(200, 460), t: WATER }); }); this.audio.splash(); }
@@ -1021,8 +1013,8 @@ export class Engine {
     if (this.solidAt(p.x, p.y)) { const n = this.normalAt(p.x, p.y), dot = p.vx * n[0] + p.vy * n[1]; if (dot < 0) { p.vx -= 2 * dot * n[0]; p.vy -= 2 * dot * n[1]; } p.vx *= 0.82; p.vy *= 0.82; p.x += n[0] * 6; p.y += n[1] * 6; if (p.vy > -120) p.vy = -120; }
     // Fires at most a few weak laser hits, and only with a clear line of sight (was badly overpowered).
     if (S.tickN % 26 === 0 && (p.zaps || 0) < 4) {
-      const k = this.nearestRival(p.owner, p.x);
-      if (k) { const steps = Math.max(1, Math.hypot(k.x - p.x, k.y - 7 - p.y) / 6); let clear = true, rx = p.x, ry = p.y; const sx = (k.x - p.x) / steps, sy = (k.y - 7 - p.y) / steps; for (let i = 0; i < steps; i++) { rx += sx; ry += sy; if (this.solidAt(rx, ry)) { clear = false; break; } } if (clear) { this.bolt(p.x, p.y, k.x, k.y - 7, '#ff6b93', true); this.hurt(k, Math.max(4, Math.round(p.dmg * 0.5)), p.owner); p.zaps = (p.zaps || 0) + 1; this.audio.zap(); } }
+      const k = this.nearestRival(p.owner, p.x), d = k ? Math.hypot(k.x - p.x, k.y - 7 - p.y) : 1e9;
+      if (k && d < 170) { const steps = Math.max(1, d / 6); let clear = true, rx = p.x, ry = p.y; const sx = (k.x - p.x) / steps, sy = (k.y - 7 - p.y) / steps; for (let i = 0; i < steps; i++) { rx += sx; ry += sy; if (this.solidAt(rx, ry)) { clear = false; break; } } if (clear) { this.bolt(p.x, p.y, k.x, k.y - 7, '#ff6b93', true); this.hurt(k, Math.max(4, Math.round(p.dmg * 0.5)), p.owner); p.zaps = (p.zaps || 0) + 1; this.audio.zap(); } }
     }
     if ((p.life || 0) <= 0 || p.x < 2 || p.x > this.W - 2) { p.dead = true; this.explode(p.x, p.y, 14, 5, p.owner); }
   }
@@ -1120,6 +1112,7 @@ export class Engine {
   }
   tiltOf(t: Tank): number { return this.isBuried(t) || t.afloat || t.falling ? 0 : clamp(Math.atan2(this.solidBelow(t.x + 9, t.y - 9) - this.solidBelow(t.x - 9, t.y - 9), 18), -0.6, 0.6); }
   inLava(t: Tank): boolean { for (const dx of [-9, 0, 9]) for (const dy of [-3, 1]) if (this.cellAt(clamp(t.x + dx, 0, this.W - 1), t.y + dy) === LAVA) return true; return false; }
+  inGoo(t: Tank): boolean { for (const g of this.S.goos) if (Math.abs(t.x - g.x) < g.r && t.y > g.y - 24 && t.y < g.y + 34) return true; return false; }
   startMove(t: Tank, dir: number): boolean {
     const S = this.S;
     if ((t.fuel <= 0 && !S.sandbox) || t.moveLeft > 0 || this.isBuried(t) || (!!t.rooted && t.rooted > 0)) return false;
@@ -1221,7 +1214,7 @@ export class Engine {
       if (s.kind === 'arc' || s.kind === 'hole') v += crowd ? 2.5 : 0;
       if (s.kind === 'steal') v += S.health || S.scores[foe.id] >= 15 ? 1.5 : -1;
       if (s.self === 'bubble') v += me.hitLast >= 14 && !me.shield ? 4 : -3;
-      else if (s.self || s.kind === 'hop' || s.kind === 'smoke' || (s.kind === 'build' && s.bd === 'rampart')) v -= 4;
+      else if (s.self || s.kind === 'hop' || s.kind === 'smoke') v -= 4;
       if (s.kind === 'shove' || s.kind === 'glue') v += 1.5; // reliable control weapons
       if (s.kind === 'well' || s.kind === 'bombard' || s.kind === 'quake') v += crowd ? 2.5 : 0.5;
       if (v > bv) { bv = v; bi = i; }
@@ -1347,7 +1340,9 @@ export class Engine {
         else if (!S.hazardDone && this.hazard()) S.settleT = 0;
         else if (!S.burnDone) {
           S.burnDone = true; const k = this.cur();
-          if (!k.dead && this.inLava(k)) { this.hurt(k, 16, -1); this.smokePuff(k.x, k.y - 12, 12, true); this.audio.sizzle(); S.settleT = 0.2; } else this.endTurn();
+          if (!k.dead && this.inLava(k)) { this.hurt(k, 16, -1); this.smokePuff(k.x, k.y - 12, 12, true); this.audio.sizzle(); S.settleT = 0.2; }
+          else if (!k.dead && this.inGoo(k)) { this.hurt(k, 12, -1); this.smokePuff(k.x, k.y - 12, 12, true); this.floatText(k, 'irradiated', '#9be86a'); this.audio.sizzle(); S.settleT = 0.2; }
+          else this.endTurn();
         } else this.endTurn();
       }
     }
@@ -1361,6 +1356,8 @@ export class Engine {
     { const a = S.puffs; let w = 0; for (let i = 0; i < a.length; i++) { const q = a[i]; q.t += dt; q.x += (q.vx + S.wind * 0.3) * dt; q.y += q.vy * dt; q.r += 12 * dt; if (q.t < q.life) a[w++] = q; } a.length = w; }
     for (const t of S.tanks) {
       t.recoil *= Math.pow(0.002, dt);
+      // Backflip: tumble end-over-end while airborne, then settle upright on landing.
+      if (t.spin != null) { if (t.falling || t.vy < -30) t.spin += dt * 16 * (t.moveDir < 0 ? -1 : 1); else t.spin = undefined; }
       if (t.dead ? this.rnd() < dt * 2.5 : S.health && t.hp < S.cfg.health * 0.35 && this.rnd() < dt * 5) this.smokePuff(t.x + this.rand(-4, 4), t.y - 14, this.rand(5, 9), true);
     }
     { const a = S.booms; let w = 0; for (let i = 0; i < a.length; i++) { const b = a[i]; b.t += dt * 2.3; if (b.t < 1) a[w++] = b; } a.length = w; }

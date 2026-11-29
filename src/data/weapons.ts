@@ -74,7 +74,7 @@ export interface WeaponSpec {
   self?: SelfKind;
   // ---- second-fifty sub-modes & flags (Pocket Tanks packs) ----
   sh?: 'fling' | 'vacuum' | 'knock' | 'sinker' | 'bump' | 'wreck' | 'rope' | 'push' | 'flip';
-  bd?: 'rampart' | 'concrete' | 'sandstone' | 'towers' | 'snowcone';
+  bd?: 'concrete' | 'sandstone' | 'towers' | 'snowcone';
   cv?: 'spikepit' | 'strip' | 'sandblast';
   wl?: 'chasm' | 'gravity';
   el?: 'goo' | 'spark' | 'putty' | 'mud' | 'purge' | 'matter';
@@ -87,6 +87,7 @@ export interface WeaponSpec {
   warp?: boolean; // warheads wrap around the left/right screen edges (Warp Missiles)
   beam?: boolean; // draw the flight path as a glowing energy beam on impact
   rise?: boolean; // raise the firer onto high ground as it fires (Upheaval)
+  wall?: boolean; // raise a rampart around the firer, then fire a normal shell (Rampart)
   line?: number; // launch a vertical line of N shells flying in formation (Flying Wall)
 }
 
@@ -128,7 +129,7 @@ export const WEAPONS: Record<string, Weapon> = {
   thump: { name: 'Thumper', desc: 'A huge shockwave that leaves the ground alone and throws tanks sideways.', rating: 2.8, spec: { r: 150, dmg: 16, kind: 'thump' } },
   airburst: { name: 'Airburst', desc: 'Pops just above the ground and sprays nine pellets downward.', rating: 3.4, spec: { r: 22, dmg: 10, burst: true, danger: 120 } },
   boomer: { name: 'Grenade', desc: 'Lobs over cover, bounces once a little bigger, and blasts where it settles.', rating: 2.8, spec: { r: 50, dmg: 27, bounce: 1, grow: 10, danger: 80 } },
-  daisy: { name: 'Daisy Cutter', desc: 'A low, wide airburst that shaves a huge patch of ground flat and catches everyone standing on it.', rating: 3.6, spec: { r: 98, dmg: 30, danger: 130 } },
+  daisy: { name: 'Daisy Cutter', desc: 'One enormous overpressure blast that shaves a huge swath of ground flat and flattens any tank caught on it.', rating: 4, spec: { r: 74, dmg: 38, kind: 'level', danger: 160 } },
   buster: { name: 'Bunker Buster', desc: 'Drives deep into the ground before it goes off and hollows out a cave.', rating: 3.4, spec: { r: 64, dmg: 34, pierce: true } },
   leveler: { name: 'Leveler', desc: 'Flattens a wide stretch of ground. Shaves the hills and fills the pits.', rating: 2.4, spec: { r: 80, dmg: 14, kind: 'level', danger: 150 } },
   arc: { name: 'Arc Coil', desc: 'After the blast, a spark jumps to the next two tanks in reach.', rating: 3.6, spec: { r: 30, dmg: 22, kind: 'arc' } },
@@ -172,7 +173,7 @@ export const WEAPONS: Record<string, Weapon> = {
   icicles: { name: 'Icicles', desc: 'A fan of ice blades that curve in and slice toward the nearest rival.', rating: 3.3, spec: { r: 20, dmg: 12, homing: true }, fan: [-8, -4, 0, 4, 8] },
 
   // Terrain build — raise cover
-  rampart: { name: 'Rampart', desc: 'Build a tall wall and perch your tank on top of it to fire from high ground.', rating: 2.6, spec: { r: 20, dmg: 6, kind: 'build', bd: 'rampart' } },
+  rampart: { name: 'Rampart', desc: 'Raise a wall, climb it, and fire a shell from the high ground in one move.', rating: 3, spec: { r: 44, dmg: 26, wall: true } },
   concrete: { name: 'Concrete', desc: 'Pumps a slug of concrete slurry across the map to wall a rival in.', rating: 2.6, spec: { r: 24, dmg: 8, kind: 'build', bd: 'concrete' } },
   sandstone: { name: 'Sandstone', desc: 'A sand-and-chemical slurry that hardens into a dome of cover where it lands.', rating: 2.2, spec: { r: 24, dmg: 6, kind: 'build', bd: 'sandstone' } },
   grenadetowers: { name: 'Grenade Towers', desc: 'Raises two walls that lob live grenades while they build.', rating: 3.3, spec: { r: 40, dmg: 18, kind: 'build', bd: 'towers', danger: 90 } },
