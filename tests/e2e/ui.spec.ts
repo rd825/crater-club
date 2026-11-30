@@ -313,3 +313,11 @@ test('the battlefield takes most of the window, with the controls on one rail be
   expect(m.scrolls).toBe(false);
   expect(cap.errors).toEqual([]);
 });
+
+test('the music track is served with the game, small enough to cache for offline play', async ({ page }) => {
+  const res = await page.request.get('/music/this-is-war.mp3');
+  expect(res.ok()).toBe(true);
+  const size = (await res.body()).length;
+  expect(size).toBeGreaterThan(100_000);
+  expect(size).toBeLessThan(3_000_000);
+});
