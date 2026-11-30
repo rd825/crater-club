@@ -9,12 +9,12 @@ import { OPTS, validateSettings, DEFAULT_SETTINGS } from '../../src/data/options
 
 const KNOWN_KINDS = new Set([
   'drill', 'dirt', 'strike', 'fountain', 'cracker', 'sauce', 'mole', 'sink', 'hop', 'thump',
-  'level', 'arc', 'steal', 'hole', 'swarm', 'hiccup', 'geyser', 'thunder', 'smoke', 'prism', 'sticky', 'saw',
+  'level', 'arc', 'steal', 'hole', 'swarm', 'hiccup', 'geyser', 'thunder', 'prism', 'sticky', 'saw',
   // second-fifty (Pocket Tanks packs)
   'shove', 'quake', 'build', 'carve', 'well', 'elem', 'glue', 'worm', 'bombard', 'spinlaser',
   'berm', 'concuss', 'uppercut',
 ]);
-const KNOWN_SELF = new Set(['bags', 'bubble', 'lift']);
+const KNOWN_SELF = new Set(['bubble']);
 
 describe('weapons table', () => {
   it('has exactly 100 weapons', () => {

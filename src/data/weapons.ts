@@ -3,9 +3,9 @@
 // `kind`s) with fresh tuning, fans and names — no new engine code, so they all stay deterministic.
 // spec fields: r blast radius, dmg, danger (how far friends should stay), flight flags,
 // one impact `kind`, or `self` for weapons that fire nothing.
-// Design note: the `boom` (boomerang) flag, the `smoke` kind, AND the `plumb` (vertical-drop)
-// flag are left UNUSED on purpose — all three were pulled (boomerang hit the firer; smoke was
-// useless in PvP; plumb's straight-down drop is unaimable). Don't add weapons that use them.
+// Design note: three mechanics were pulled and their engine code deleted — the boomerang flag
+// (it came back onto the firer), the smoke kind (useless in PvP) and the plumb / vertical-drop
+// flag (unaimable). Don't bring them back.
 // The second fifty are modelled on real Pocket Tanks weapon packs; each has its own mechanic.
 
 export type WeaponKind =
@@ -27,13 +27,12 @@ export type WeaponKind =
   | 'hiccup'
   | 'geyser'
   | 'thunder'
-  | 'smoke'
   | 'prism'
   | 'sticky'
   | 'saw'
   // ---- second-fifty kinds (Pocket Tanks packs) ----
   | 'shove' // displacement: move an enemy tank (sub-mode in `sh`)
-  | 'quake' // the whole map shakes; every tank slides downhill
+  | 'quake' // a local heave: tanks near the impact are thrown straight up
   | 'build' // raise terrain/cover (sub-mode in `bd`)
   | 'carve' // remove terrain in a pattern (sub-mode in `cv`)
   | 'well' // tunnel/implode that pulls tanks in (sub-mode in `wl`)
@@ -59,8 +58,6 @@ export interface WeaponSpec {
   lock?: boolean; // hard lock-on homing (reliable beams) — vs the gentle, missable "assist" homing
   straight?: boolean;
   burst?: boolean;
-  boom?: boolean; // boomerang
-  plumb?: boolean;
   pierce?: boolean;
   walls?: boolean;
   chute?: boolean;
@@ -78,13 +75,12 @@ export interface WeaponSpec {
   self?: SelfKind;
   // ---- second-fifty sub-modes & flags (Pocket Tanks packs) ----
   sh?: 'fling' | 'vacuum' | 'knock' | 'sinker' | 'bump' | 'wreck' | 'rope' | 'push' | 'flip';
-  bd?: 'concrete' | 'sandstone' | 'towers' | 'snowcone';
-  cv?: 'spikepit' | 'strip' | 'sandblast';
+  bd?: 'sandstone' | 'towers';
+  cv?: 'strip' | 'sandblast';
   wl?: 'chasm' | 'gravity';
   el?: 'goo' | 'spark' | 'putty' | 'mud' | 'purge' | 'matter';
   tint?: string; // override projectile colour (e.g. rocky brown for Sticks & Stones)
   wm?: 'booster' | 'wiggle' | 'boring';
-  charge?: boolean; // overcharge: damage scales with the power the shot was fired at
   rollpow?: boolean; // roller whose damage scales with how far it rolls (builds momentum down hills)
   battery?: boolean; // drops a lightning bolt at every bounce
   zap?: boolean; // leaves lightning bolts as it skips / bounces
@@ -146,7 +142,7 @@ export const WEAPONS: Record<string, Weapon> = {
   swarm: { name: 'Hornet Nest', desc: 'Cracks open and releases eight hornets that chase the nearest rival. Ground stops them.', rating: 3.2, spec: { r: 20, dmg: 6, kind: 'swarm', danger: 90 } },
   hiccup: { name: 'Hiccup Gas', desc: 'Any tank caught in the cloud fires its next shot inverted: mirrored angle and flipped power.', rating: 2.6, spec: { r: 20, dmg: 6, kind: 'hiccup', danger: 90 } },
   bubble: { name: 'Soap Bubble', desc: 'Fires nothing. Wraps your tank in a bubble that blocks the next hit entirely, then pops.', rating: 1.6, spec: { r: 0, dmg: 0, self: 'bubble' } },
-  lift: { name: 'Mortar', desc: 'A heavy shell on a steep, lazy arc. Wide, reliable blast where it drops.', rating: 3, spec: { r: 60, dmg: 32, danger: 70 } },
+  lift: { name: 'Mortar', desc: 'A heavy shell with a wide, reliable blast where it drops.', rating: 3, spec: { r: 60, dmg: 32, danger: 70 } },
   geyser: { name: 'Geyser', desc: 'Erupts real water, floods the hole, and throws the tank it hits into the air.', rating: 2.8, spec: { r: 36, dmg: 14, kind: 'geyser' } },
   thunder: { name: 'Thunderhead', desc: 'Calls four lightning strikes somewhere around where it lands.', rating: 3.4, spec: { r: 14, dmg: 5, kind: 'thunder', danger: 170 } },
   nuke: { name: 'Nuke', desc: 'The big one. A compact blast that hits harder than anything else on the field.', rating: 4.6, spec: { r: 50, dmg: 60, danger: 110 } },
@@ -164,10 +160,10 @@ export const WEAPONS: Record<string, Weapon> = {
   // Displacement — move the enemy
   fling: { name: 'Fling', desc: 'Slingshots the nearest rival off across the terrain.', rating: 3.2, spec: { r: 30, dmg: 14, kind: 'shove', sh: 'fling' } },
   vacuum: { name: 'Vacuum Cannon', desc: 'A space-age vacuum that grabs the nearest rival and hurls it up and toward you.', rating: 3.3, spec: { r: 28, dmg: 12, kind: 'shove', sh: 'vacuum' } },
-  knockback: { name: 'Knockback', desc: 'A flurry of missiles that hammers the struck tank down into the ground.', rating: 3.3, spec: { r: 30, dmg: 20, kind: 'shove', sh: 'knock' } },
+  knockback: { name: 'Knockback', desc: 'Hammers the nearest rival down into a pit punched out from under its treads.', rating: 3.3, spec: { r: 30, dmg: 20, kind: 'shove', sh: 'knock' } },
   wrecker: { name: 'Wrecker', desc: 'Grabs the struck tank and slams it back and forth.', rating: 3.4, spec: { r: 30, dmg: 24, kind: 'shove', sh: 'wreck' } },
   bumprockets: { name: 'Bump Rockets', desc: 'A barrage of little rockets that shove every tank nearby, skittering them across the ground.', rating: 3.2, spec: { r: 18, dmg: 8, kind: 'shove', sh: 'bump', danger: 80 }, pellets: 5 },
-  quake: { name: 'Earthquake', desc: 'The whole map shakes; every tank bounces downhill as the ground heaves.', rating: 3.4, spec: { r: 40, dmg: 14, kind: 'quake', danger: 120 } },
+  quake: { name: 'Earthquake', desc: 'The ground heaves where it lands and throws every other tank nearby straight up — the closer they stand, the harder the fall.', rating: 3.4, spec: { r: 40, dmg: 14, kind: 'quake', danger: 120 } },
   sinker: { name: 'Sinker', desc: 'Drives the nearest rival deep into the ground and buries it.', rating: 3.2, spec: { r: 30, dmg: 16, kind: 'shove', sh: 'sinker' } },
 
   // Seek, ricochet & grind (no self-movement)
@@ -190,14 +186,14 @@ export const WEAPONS: Record<string, Weapon> = {
   sandblast: { name: 'Sand Blast', desc: 'A high-speed wave of sand that erodes the terrain and scours tanks.', rating: 3, spec: { r: 28, dmg: 16, kind: 'carve', cv: 'sandblast' } },
   backflip: { name: 'Backflip', desc: 'Catches the nearest rival and sends it spinning end-over-end through the air.', rating: 3.3, spec: { r: 28, dmg: 18, kind: 'shove', sh: 'flip' } },
   chasm: { name: 'Chasm', desc: 'Tunnels underground, then opens a gaping hole that drags tanks together and crushes them.', rating: 3.9, spec: { r: 62, dmg: 30, kind: 'well', wl: 'chasm', danger: 200 } },
-  gravity: { name: 'Gravity Grenade', desc: 'Crushes all the dirt and tanks at the mark into a sphere of floating rubble.', rating: 3.8, spec: { r: 54, dmg: 32, kind: 'well', wl: 'gravity', danger: 170 } },
+  gravity: { name: 'Gravity Grenade', desc: 'Bursts just above the ground, hurls the nearest rival skyward, then collapses into a well of rubble that drags tanks in and crushes them.', rating: 3.8, spec: { r: 54, dmg: 32, kind: 'well', wl: 'gravity', danger: 170 } },
 
   // Elemental & lingering hazards
   gammagoo: { name: 'Gamma Goo', desc: 'Melts the terrain into a glowing radioactive puddle that burns anything in it.', rating: 3.4, spec: { r: 34, dmg: 16, kind: 'elem', el: 'goo', danger: 100 } },
   sparkstorm: { name: 'Spark Storm', desc: 'Flings burning chunks of magnetic metal that stick to the ground and smoulder.', rating: 3.3, spec: { r: 26, dmg: 12, kind: 'elem', el: 'spark', danger: 110 } },
   putty: { name: 'Electric Putty', desc: 'Lobs blocks of electrified wet clay that zap any tank that comes near.', rating: 3.3, spec: { r: 30, dmg: 18, kind: 'elem', el: 'putty', danger: 90 } },
   mudrunner: { name: 'Mudrunner', desc: 'An underground stream bursts up through the ground in a muddy deluge.', rating: 3, spec: { r: 38, dmg: 16, kind: 'elem', el: 'mud' } },
-  purge: { name: 'Barrier-Be-Gone', desc: "Strips a rival's shield and cover away and leaves them in a smouldering fire.", rating: 3.2, spec: { r: 30, dmg: 14, kind: 'elem', el: 'purge' } },
+  purge: { name: 'Barrier-Be-Gone', desc: 'Pops the shield of every rival in the blast and sets them alight: they burn for two turns unless rain puts it out.', rating: 3.2, spec: { r: 30, dmg: 14, kind: 'elem', el: 'purge' } },
 
   // Status & control
   magnablobs: { name: 'Magnablobs', desc: 'Magnetized goo glues the nearest rival in place — it can’t drive next turn.', rating: 3, spec: { r: 26, dmg: 10, kind: 'glue', danger: 60 } },

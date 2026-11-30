@@ -1,7 +1,7 @@
 # Crater Club — backlog
 
 Follow-ups for the React + TypeScript rebuild (now the repo root; the original vanilla game is
-archived under `legacy/`). All items are done; `npm run typecheck`, `npm run test` (64 unit
+archived under `legacy/`). All items are done; `npm run typecheck`, `npm run test` (89 unit
 tests), `npm run test:e2e`, and `npm run build` are green.
 
 ## Performance

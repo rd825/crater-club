@@ -23,12 +23,13 @@ npm run build:e2e    # production build with the __crater test hook exposed (use
 npm run build:single # one-file dist/index.html (JS+CSS inlined) for a server-less static deploy
 npm run preview      # serve the built bundle
 npm run typecheck    # tsc --noEmit (strict)
+npm run lint         # ESLint (typescript-eslint + react-hooks)
 npm run test         # Vitest: pure-engine unit + integration tests
 npm run test:e2e     # Playwright: match matrix, playground, human input, resume, perf probe
 ```
 
-One-time Playwright setup: `npx playwright install chromium`. CI runs typecheck + unit + e2e +
-build on push/PR (`.github/workflows/ci.yml`).
+One-time Playwright setup: `npx playwright install chromium`. CI runs typecheck + lint + unit +
+e2e + build on push/PR (`.github/workflows/ci.yml`).
 
 ## Architecture
 
@@ -50,7 +51,8 @@ src/
              store.ts (useSyncExternalStore)
   ui/        React shell: App, Hud (score bar + dock), Menu, Draft, Picker, GameOver
 tests/
-  unit/      Vitest — data, rng, grid, sim, impact (per-weapon), match, mechanics, resume
+  unit/      Vitest — data, rng, grid, sim, impact (per-weapon), match, mechanics, resume,
+             ai (solver fidelity + match tallies)
   e2e/       Playwright — match matrix, playground, human, resume, perf (FAST time-warp shim)
   visual/    visual-diff.mjs — screenshots this build vs legacy/index.html; reporting tool
   helpers/   headless match harness (FakeClock + runMatch)
@@ -64,7 +66,13 @@ tests/
 - **Determinism:** all randomness draws from a per-match seeded `Rng`. A fixed seed reproduces a
   match (asserted by `tests/unit/match.test.ts`). When changing engine code, preserve the exact
   order of RNG draws, or you'll perturb every seeded match.
-- **Snapshot format `v: 5`:** `saveStable()` captures a resumable turn snapshot (grid RLE + tanks).
+- **AI solver = real flight:** `simShot()` flies the AI's imagined shots with the same helpers the
+  live projectile step uses (`steer`, `rebound`, `startRoll`/`rollMove`), so the AI aims homing,
+  rolling, skipping and hopping weapons with their true flight. Change a weapon's flight in those
+  helpers and the AI follows; `tests/unit/ai.test.ts` asserts predicted hits really land. Burrowers
+  (`simRunner`) are an estimate, except Booster Worm, which is replayed exactly.
+- **Snapshot format `v: 5`:** `saveStable()` captures a resumable turn snapshot (grid RLE + tanks,
+  plus the optional per-tank `stats` tallies shown on the final screen).
   `controller.ts` mirrors it to `localStorage` (menu "Resume last match") and also honors the
   `window.claude.hot` host bridge on boot.
 - **Test hook:** `window.__crater` (the controller) is exposed only in `vite dev` and the e2e build
