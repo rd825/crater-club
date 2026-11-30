@@ -111,6 +111,8 @@ export interface Projectile extends WeaponSpec {
   vy: number;
   owner: number;
   age: number;
+  /** Seconds in free flight, never reset (unlike `age`); the engine retires a shot that flies too long. */
+  flown?: number;
   /** Render-only: the fired weapon's id, so draw.ts can pick a flight icon. Never read by the
    *  sim (set after encore/mystery resolve), so it can't perturb determinism or the snapshot. */
   wid?: string;

@@ -34,6 +34,12 @@ const isSupportWeapon = (id: string): boolean => WEAPONS[id].spec.dmg === 0;
 type Fog = { x: number; y: number; w: number; h: number; v: number };
 type Cloud = { x: number; y: number; v: number; parts: { dx: number; dy: number; w: number; h: number }[] };
 type Solve = { a: number; p: number; miss: number };
+/** Seconds a zero-gravity guided beam may fly before it burns out: over twice the longest straight
+ *  flight across the largest map at beam speed (900 px/s), so only a beam caught orbiting hits it. */
+const BEAM_LIFE = 4;
+/** Seconds any other shot may stay airborne. Far beyond a real flight (a parachute bomb opened at
+ *  the top of the sky drifts down in under 30s); it only ends a shot that would never land. */
+const SHOT_LIFE = 40;
 const newStats = (): TankStats => ({ shots: 0, hits: 0, best: 0, kills: 0, taken: 0, cur: 0 });
 
 export class Engine {
@@ -718,6 +724,13 @@ export class Engine {
     if (p.seek) return this.seekStep(p);
     if (p.wormT != null) return this.wormStep(p);
     if (p.kind === 'spinlaser') return this.spinStep(p);
+    // Backstop against a shot that never comes down, which would hold the match in its flight
+    // phase forever. A zero-gravity lock-on beam (Turbo Cannon, Neutron Beam) that fails to connect
+    // can settle into an orbit around its target at the radius its turn rate allows — it burns out
+    // after BEAM_LIFE. Anything else still airborne after SHOT_LIFE fizzles too. (`age` can't be
+    // the clock here: a bounce resets it.)
+    p.flown = (p.flown || 0) + DT;
+    if (p.flown > (p.homing && p.straight ? BEAM_LIFE : SHOT_LIFE)) { p.dead = true; S.booms.push({ x: p.x, y: p.y, r: 16, t: 0, c: this.colorOf(p.owner), soft: true }); this.audio.pop(); return; }
     const pvy = p.vy;
     if (p.homing) this.steer(p);
     this.fly(p, p, S.wind, S.g);
@@ -1346,7 +1359,8 @@ export class Engine {
     const DT = 1 / 120, wind = this.S.wind, g = this.S.g, q = this.launch(t, ang, pw, spec);
     const runner = spec.kind === 'mole' || spec.kind === 'saw' || spec.kind === 'worm';
     let bore = spec.bore || 0;
-    for (let i = 0; i < 2400; i++) {
+    // (A guided beam burns out after BEAM_LIFE — see stepProj — so don't imagine it flying longer.)
+    for (let i = 0, n = spec.homing && spec.straight ? BEAM_LIFE * 120 : 2400; i < n; i++) {
       q.age += DT;
       if (q.rolling) { const end = this.rollMove(q); if (!end) continue; return end.dud ? null : end; }
       if (spec.homing) this.steer(q);

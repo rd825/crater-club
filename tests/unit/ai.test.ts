@@ -95,3 +95,22 @@ describe('match tallies', () => {
     expect(legacy.S.stats.map((s) => s.shots)).toEqual([0, 0]);
   });
 });
+
+describe('a shot always comes down', () => {
+  // A zero-gravity lock-on beam that misses can circle its target at the radius its turn rate
+  // allows, never closing and never leaving the map. That used to hold the match in its flight
+  // phase forever (seen as a frozen 6-tank match); the beam now burns out instead.
+  for (const id of ['neutron', 'turbocannon']) {
+    it(`${id} put into an orbit around its target burns out and the turn ends`, () => {
+      const eng = arena('hills', 101), foe = eng.S.tanks[1];
+      eng.loadAndAim(id, foe);
+      eng.fire();
+      const beam = eng.S.projs[0];
+      // Broadside to the target, one turning-radius away: the stable orbit.
+      beam.x = foe.x; beam.y = foe.y - 7 - 134; beam.vx = 900; beam.vy = 0;
+      let frames = 0;
+      while (eng.S.phase === 'flight' && frames < 600) { eng.advance(0.05); frames++; }
+      expect(eng.S.phase, `still in flight after ${frames} frames`).not.toBe('flight');
+    });
+  }
+});
