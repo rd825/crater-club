@@ -12,10 +12,14 @@ import { Store } from './store.ts';
 import { DEFAULT_SETTINGS, validateSettings, type Settings } from '../data/options.ts';
 import { WEAPONS } from '../data/weapons.ts';
 import { clamp } from '../engine/math.ts';
+import { Glow } from '../render/glow.ts';
+import { addMatch, shareText, validateRecord } from './record.ts';
 
 const SETTINGS_KEY = 'craterclub.settings.v3';
 const SOUND_KEY = 'craterclub.sound';
 const RESUME_KEY = 'craterclub.resume.v5';
+const RECORD_KEY = 'craterclub.record.v1';
+const HELP_KEY = 'craterclub.help';
 
 export class GameController {
   readonly store = new Store();
@@ -24,6 +28,9 @@ export class GameController {
   settings: Settings;
 
   private renderer: Renderer | null = null;
+  private glow: Glow | null = null;
+  /** What was showing when How to play was opened, to go back to. */
+  private helpFrom: Store['overlay'] = null;
   private cv: HTMLCanvasElement | null = null;
   private stage: HTMLElement | null = null;
   private raf = 0;
@@ -43,13 +50,15 @@ export class GameController {
     // (The key used to hold just 'on' / 'off'; 'on' and anything unrecognised mean full volume.)
     try { const v = localStorage.getItem(SOUND_KEY) as Volume | null; if (v && VOLUMES.includes(v)) this.audio.volume = v; } catch { /* ignore */ }
     this.store.soundState = this.audio.state;
+    try { this.store.record = validateRecord(JSON.parse(localStorage.getItem(RECORD_KEY) || 'null')); } catch { /* ignore */ }
+    try { this.store.helpSeen = localStorage.getItem(HELP_KEY) === 'seen'; } catch { /* ignore */ }
     const ui: UIBridge = {
       onSync: () => this.store.bump(),
       onAim: () => this.store.bump(),
       onScores: () => this.store.bump(),
       onBuildCards: () => this.store.bump(),
       onDraft: (v: DraftView | null) => { this.store.draftView = v; this.store.overlay = v ? 'draft' : this.store.overlay === 'draft' ? null : this.store.overlay; this.store.bump(); },
-      onGameOver: (r: GameOverResult) => { this.clearResume(); this.store.overResult = r; this.store.overlay = 'over'; this.store.bump(); },
+      onGameOver: (r: GameOverResult) => { this.clearResume(); this.noteResult(r); this.store.overResult = r; this.store.overlay = 'over'; this.store.bump(); },
       closeOverlays: () => { this.store.overlay = null; this.store.bump(); },
     };
     // Turn steps (AI thinking, the result screen) run from timers, outside the frame loop: guard
@@ -126,6 +135,44 @@ export class GameController {
     this.store.crash = null;
     if (resume && this.store.hasResume) { this.resumeLast(); return; }
     this.safely(() => { this.showMenu(); this.startLoop(); });
+  }
+
+  // ---- how to play ----
+  /** Open the guide over whatever is showing. Over a live match it pauses play underneath. */
+  openHelp(): void {
+    if (this.store.overlay === 'help') return;
+    this.helpFrom = this.store.overlay;
+    if (this.helpFrom === null && this.inLiveMatch()) { this.engine.unarm(); this.engine.paused = true; }
+    if (!this.store.helpSeen) { this.store.helpSeen = true; try { localStorage.setItem(HELP_KEY, 'seen'); } catch { /* ignore */ } }
+    this.store.overlay = 'help'; this.store.bump();
+  }
+  closeHelp(): void {
+    if (this.store.overlay !== 'help') return;
+    if (this.helpFrom === null) this.engine.paused = false;
+    this.store.overlay = this.helpFrom; this.store.bump();
+  }
+
+  // ---- record & sharing ----
+  private noteResult(r: GameOverResult): void {
+    const next = addMatch(this.store.record, r);
+    if (next === this.store.record) return;
+    this.store.record = next;
+    try { localStorage.setItem(RECORD_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+  }
+  /** Share the final result: the system share sheet where there is one, the clipboard otherwise.
+   *  Resolves to what happened so the button can say so. */
+  async shareResult(): Promise<'shared' | 'copied' | 'failed'> {
+    const r = this.store.overResult;
+    if (!r) return 'failed';
+    const url = location.origin + location.pathname, text = shareText(r, url);
+    try {
+      if (navigator.share) { await navigator.share({ title: 'Crater Club', text }); return 'shared'; }
+      await navigator.clipboard.writeText(text);
+      return 'copied';
+    } catch (e) {
+      // Dismissing the share sheet is not a failure worth reporting.
+      return e instanceof DOMException && e.name === 'AbortError' ? 'shared' : 'failed';
+    }
   }
 
   // ---- sound ----
@@ -218,18 +265,19 @@ export class GameController {
   private buildConfig(): MatchConfig {
     const s = this.settings;
     return {
-      players: s.players.map((p) => ({ type: p.type })),
+      players: s.players.map((p) => ({ type: p.type, name: p.name })),
       mode: s.mode, volleys: s.volleys, health: s.health, teams: s.teams, deal: s.deal, tracer: s.tracer,
       wind: s.wind, size: s.size, biome: s.biome, time: s.time, weather: s.weather,
     };
   }
 
   // ---- canvas / loop ----
-  attach(cv: HTMLCanvasElement, stage: HTMLElement): void {
+  attach(cv: HTMLCanvasElement, stage: HTMLElement, glowCv?: HTMLCanvasElement | null): void {
     if (this.attached) return;
     this.attached = true;
     this.cv = cv; this.stage = stage;
     this.renderer = new Renderer(cv);
+    if (glowCv) { this.glow = new Glow(glowCv); this.store.glowOk = this.glow.supported; }
     this.resize();
     const ro = new ResizeObserver(() => this.resize());
     ro.observe(stage);
@@ -273,6 +321,12 @@ export class GameController {
         this.persistResume();
         if (this.renderer && this.engine.S) this.renderer.draw(this.engine);
       } catch (e) { this.fail(e); return; } // stop the loop; the crash screen offers the ways out
+      // Optional bloom over the finished frame. Purely cosmetic, so a GPU hiccup here must never
+      // take the match down with it: on any error, switch the effect off for the session.
+      if (this.glow && this.cv) {
+        try { if (this.settings.glow === 'on') this.glow.render(this.cv); else this.glow.hide(); }
+        catch { this.glow.hide(); this.glow = null; this.store.glowOk = false; this.store.bump(); }
+      }
       this.raf = requestAnimationFrame(frame);
     };
     this.raf = requestAnimationFrame(frame);

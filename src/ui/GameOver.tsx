@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useGame, useVersion } from './ctx.tsx';
 import { useDialog } from './useDialog.ts';
 import type { TankStats } from '../engine/types.ts';
@@ -17,6 +17,8 @@ export function GameOver(): React.JSX.Element | null {
   // the last shot, and a player still tapping Space to fire must not start a new match by accident.
   const ref = useRef<HTMLDivElement>(null);
   useDialog(ref);
+  const [shared, setShared] = useState('');
+  const share = (): void => { void g.shareResult().then((how) => setShared(how === 'copied' ? 'Copied to clipboard' : how === 'failed' ? 'Could not share' : '')); };
   const r = g.store.overResult;
   if (!r) return null;
   return (
@@ -26,7 +28,7 @@ export function GameOver(): React.JSX.Element | null {
         <div className="finals">
           {r.rows.map((row, i) => (
             <div key={i} className="final" style={{ ['--c' as string]: row.color }}>
-              <b>{row.name}<small>{row.sub}</small><small className="tally">{tally(row.stats, r.rows.some((q) => q.stats.kills > 0))}</small></b>
+              <b>{row.won && <span className="sr-only">Winner: </span>}{row.name}<small>{row.sub}</small><small className="tally">{tally(row.stats, r.rows.some((q) => q.stats.kills > 0))}</small></b>
               <span>{row.score}</span>
             </div>
           ))}
@@ -34,7 +36,9 @@ export function GameOver(): React.JSX.Element | null {
         <div className="go">
           <button type="button" className="primary" onClick={() => g.rematch()}>Rematch</button>
           <button type="button" className="ghost" onClick={() => g.showMenu()}>Setup</button>
+          <button type="button" className="ghost" onClick={share}>Share</button>
         </div>
+        <p className="note sharenote" role="status">{shared}</p>
       </div>
     </div>
   );

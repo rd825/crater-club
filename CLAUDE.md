@@ -25,6 +25,7 @@ npm run preview      # serve the built bundle
 npm run typecheck    # tsc --noEmit (strict)
 npm run lint         # ESLint (typescript-eslint + react-hooks)
 npm run test         # Vitest: pure-engine unit + integration tests
+npm run test:coverage  # the same, with a v8 coverage report for src/engine + src/data
 npm run test:e2e     # Playwright: match matrix, playground, human input, resume, perf probe
 ```
 
@@ -45,18 +46,21 @@ src/
              projectiles, impact, damage, tanks, save/restore) + d_ai_loop.js (AI + sim loop) +
              b_world.js setup. Two module-level globals in the original (S = game, G = grid) are
              the engine's `S` / `G` fields.
-  render/    imperative canvas: terrain.ts (shade cache), sprites.ts (+ weapon-icon DSL), draw.ts
+  render/    imperative canvas: terrain.ts (shade cache), sprites.ts (+ weapon-icon DSL), draw.ts;
+             glow.ts (optional WebGL bloom laid over the field)
   audio/     WebAudio sfx (implements AudioBridge)
   game/      controller.ts (owns engine + renderer + rAF loop + input + settings + resume),
-             store.ts (useSyncExternalStore)
-  ui/        React shell: App, Hud (score bar + dock), Menu, Draft, Picker, GameOver, Crash;
+             store.ts (useSyncExternalStore), record.ts (lifetime record + share text, pure)
+  ui/        React shell: App, Hud (score bar + dock), Menu, Draft, Picker, GameOver, Crash, Help;
              useDialog (focus-in + Tab trap for every overlay)
 tests/
   unit/      Vitest — data, rng, grid, sim, impact (per-weapon), match, mechanics, resume,
-             ai (solver fidelity + match tallies), tracer-hiccup-snapshot (options, AI awareness,
-             snapshot validation)
+             ai (solver fidelity, match tallies, beams always land), tracer-hiccup-snapshot
+             (options, AI awareness, snapshot validation), record (lifetime record, winner flags,
+             tank names)
   e2e/       Playwright — match matrix, playground, human, resume, perf (FAST time-warp shim),
-             ui (dialogs, draft, leave-match, crash recovery), offline (service worker)
+             ui (dialogs, draft, leave-match, crash recovery, how-to-play, share + record, glow),
+             offline (service worker)
   visual/    visual-diff.mjs — screenshots this build vs legacy/index.html; reporting tool
   helpers/   headless match harness (FakeClock + runMatch)
 ```
@@ -78,6 +82,15 @@ tests/
   plus the optional per-tank `stats` tallies shown on the final screen).
   `controller.ts` mirrors it to `localStorage` (menu "Resume last match") and also honors the
   `window.claude.hot` host bridge on boot.
+- **Lock-on beams must connect:** a zero-gravity guided beam (Turbo Cannon, Neutron Beam) that
+  misses its first pass used to orbit its target forever. `steer()` now tightens such a beam's turn
+  once it has flown longer than any direct shot (`BEAM_DIRECT`), until its first hit; `stepProj`
+  still retires any beam after `BEAM_LIFE` and any shot after `SHOT_LIFE` as a backstop. Keep both:
+  a shot that never lands freezes the match in its flight phase.
+- **Glow is a pure overlay:** `render/glow.ts` reads the finished 2D frame and paints blurred
+  highlights on a second canvas (`#glow`, `mix-blend-mode: screen`). It never feeds back into the
+  2D renderer or the engine, it is off by default (`settings.glow`), and any GL error just turns it
+  off for the session.
 - **Restore is all-or-nothing:** `restore()` runs `checkSnapshot()` first and throws before it
   touches `S`/`G`, so a bad save can never leave a half-built game. Add new snapshot fields as
   optional (older saves must still load) and validate anything `restore()` will index with.

@@ -22,6 +22,9 @@ export default defineConfig(({ mode }) => ({
     globals: true,
     environment: 'node',
     include: ['tests/unit/**/*.test.ts'],
+    // Several tests play whole headless matches (tens of seconds of synchronous simulation), far
+    // past the 5s default.
+    testTimeout: 120_000,
     coverage: {
       provider: 'v8',
       include: ['src/engine/**', 'src/data/**'],

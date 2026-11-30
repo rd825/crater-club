@@ -8,8 +8,11 @@ export type Mode = 'volleys' | 'health';
 export type Deal = 'draft' | 'random';
 export type Teams = 'ffa' | 'teams';
 
+/** Longest custom tank name the setup screen accepts (name-plates and field tags are narrow). */
+export const NAME_MAX = 12;
+
 export interface Settings {
-  players: { type: PlayerType }[];
+  players: { type: PlayerType; name?: string }[];
   mode: Mode;
   volleys: number;
   health: number;
@@ -17,6 +20,7 @@ export interface Settings {
   teams: Teams;
   confirm: 'on' | 'off';
   tracer: 'on' | 'off';
+  glow: 'on' | 'off';
   size: string;
   biome: string;
   time: string;
@@ -29,6 +33,7 @@ export const OPTS: Record<string, [string, string][]> = {
   deal: [['draft', 'Draft them in turn'], ['random', 'Random deal']],
   confirm: [['on', 'On'], ['off', 'Off']],
   tracer: [['on', 'On'], ['off', 'Off']],
+  glow: [['off', 'Off'], ['on', 'On']],
   teams: [['ffa', 'Everyone for themselves'], ['teams', 'Two teams, left against right']],
   biome: ([['random', 'Random']] as [string, string][]).concat(Object.keys(BIOMES).map((k) => [k, BIOMES[k].label])),
   size: [['auto', 'Auto'], ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']],
@@ -46,6 +51,7 @@ export const DEFAULT_SETTINGS: Settings = {
   teams: 'ffa',
   confirm: 'on',
   tracer: 'on',
+  glow: 'off',
   size: 'auto',
   biome: 'random',
   time: 'random',
@@ -67,7 +73,10 @@ export function validateSettings(raw: unknown): Settings {
     s.players.length <= MAXP &&
     s.players.every((p) => p && typeof p === 'object' && TYPES.includes((p as { type: string }).type as never))
   ) {
-    out.players = (s.players as { type: PlayerType }[]).map((p) => ({ type: p.type }));
+    out.players = (s.players as { type: PlayerType; name?: unknown }[]).map((p) => {
+      const name = typeof p.name === 'string' ? p.name.trim().slice(0, NAME_MAX) : '';
+      return name ? { type: p.type, name } : { type: p.type };
+    });
   }
   if (Number.isInteger(s.volleys) && (s.volleys as number) >= 1 && (s.volleys as number) <= 60) out.volleys = s.volleys as number;
   if (Number.isInteger(s.health) && (s.health as number) >= 20 && (s.health as number) <= 999) out.health = s.health as number;

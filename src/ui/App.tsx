@@ -6,6 +6,7 @@ import { Draft } from './Draft.tsx';
 import { Picker } from './Picker.tsx';
 import { GameOver } from './GameOver.tsx';
 import { Crash } from './Crash.tsx';
+import { Help } from './Help.tsx';
 
 /** What a screen reader hears as play moves on. Everything on the field is painted to a canvas,
  *  so this hidden live region is the only place turn changes and shot results are spoken. */
@@ -27,9 +28,10 @@ export function App(): React.JSX.Element {
   useVersion();
   const cvRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const glowRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
-    if (cvRef.current && stageRef.current) g.attach(cvRef.current, stageRef.current);
+    if (cvRef.current && stageRef.current) g.attach(cvRef.current, stageRef.current, glowRef.current);
     g.boot();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -41,12 +43,15 @@ export function App(): React.JSX.Element {
       <Hud />
       <div className="stage" ref={stageRef}>
         <canvas id="field" ref={cvRef} role="img" aria-label="Battlefield. Turn changes and shot results are announced as you play." />
+        {/* Optional bloom, laid over the field (see render/glow.ts). Decorative: no input, no semantics. */}
+        <canvas id="glow" ref={glowRef} aria-hidden="true" />
       </div>
       {overlay === 'menu' && <Menu />}
       {overlay === 'draft' && <Draft />}
       {overlay === 'picker' && <Picker />}
       {overlay === 'over' && <GameOver />}
       {overlay === 'crash' && <Crash />}
+      {overlay === 'help' && <Help />}
       <Announcer />
     </div>
   );
