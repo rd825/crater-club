@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WEAPONS } from '../../src/data/weapons.ts';
-import { BALL, BLACK_HOLE, ICON_BODIES, ROCKET, WEAPON_ICON, flightIcon } from '../../src/render/weapon-icons.ts';
+import { BALL, BATTERY, BLACK_HOLE, FROG, GHOST, ICON_BODIES, ROCKET, SAW, WEAPON_ICON, flightIcon } from '../../src/render/weapon-icons.ts';
 
 describe('flight icons', () => {
   const icon = (id: string): string | undefined => WEAPON_ICON[id];
@@ -11,8 +11,15 @@ describe('flight icons', () => {
     expect(rockets).toBeGreaterThan(Object.keys(WEAPON_ICON).length * 0.6);
   });
 
-  it('flies anything that bounces, rolls, skips or hops as the ball', () => {
-    for (const id of ['bouncer', 'boomer', 'roller', 'marbles', 'skipper', 'frog', 'pinball', 'ricochetrifle', 'battery', 'rebound', 'bumperbowling']) expect(icon(id), id).toBe(BALL);
+  it('flies anything that bounces, rolls or skips as the cannonball', () => {
+    for (const id of ['bouncer', 'boomer', 'roller', 'marbles', 'skipper', 'pinball', 'ricochetrifle', 'rebound', 'bumperbowling']) expect(icon(id), id).toBe(BALL);
+  });
+
+  it('keeps the saws, the Frog, the Battery and the Phantom as themselves', () => {
+    expect(icon('saw')).toBe(SAW); expect(icon('flywheel')).toBe(SAW);
+    expect(icon('frog')).toBe(FROG);
+    expect(icon('battery')).toBe(BATTERY);
+    expect(icon('phantom')).toBe(GHOST);
   });
 
   it('gives the black holes their own disc', () => {
@@ -25,6 +32,6 @@ describe('flight icons', () => {
       if (w.spec.self || w.spec.meta) expect(name, id).toBeNull();
       else { expect(icon(id), id).toBe(name); expect(ICON_BODIES[name!], id).toContain('<path'); }
     }
-    expect(Object.keys(ICON_BODIES).sort()).toEqual([BALL, BLACK_HOLE, ROCKET].sort());
+    expect(Object.keys(ICON_BODIES).sort()).toEqual([BALL, BATTERY, BLACK_HOLE, FROG, GHOST, ROCKET, SAW].sort());
   });
 });
