@@ -1,4 +1,6 @@
+import { useRef } from 'react';
 import { useGame, useVersion } from './ctx.tsx';
+import { useDialog } from './useDialog.ts';
 import type { TankStats } from '../engine/types.ts';
 
 /** The row's match tallies as one line: accuracy, best shot, damage taken, and kills when any were scored. */
@@ -11,10 +13,14 @@ function tally(s: TankStats, showKills: boolean): string {
 export function GameOver(): React.JSX.Element | null {
   const g = useGame();
   useVersion();
+  // Focus lands on the dialog itself, not on Rematch: the result appears on its own a moment after
+  // the last shot, and a player still tapping Space to fire must not start a new match by accident.
+  const ref = useRef<HTMLDivElement>(null);
+  useDialog(ref);
   const r = g.store.overResult;
   if (!r) return null;
   return (
-    <div className="overlay open" role="dialog" aria-modal="true" aria-label="Final result">
+    <div className="overlay open" role="dialog" aria-modal="true" aria-label="Final result" ref={ref} tabIndex={-1}>
       <div className="sheet">
         <h2 style={{ color: r.color }}>{r.title}</h2>
         <div className="finals">

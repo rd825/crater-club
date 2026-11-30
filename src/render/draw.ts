@@ -377,6 +377,18 @@ export class Renderer {
     ctx.setTransform(sc, 0, 0, sc, 0, 0);
     ctx.drawImage(sp.vignette, 0, 0, W, H);
     if (S.flash > 0.02) { ctx.fillStyle = 'rgba(255,255,255,' + S.flash * (reduced ? 0.12 : 0.45) + ')'; ctx.fillRect(0, 0, W, H); }
+    // Wind pennant (top-left corner): it streams the way the wind blows and grows with its strength,
+    // so the wind can be read off the field itself rather than only from the HUD text.
+    if (S.wind && !S.demo && S.phase !== 'over') {
+      const wd = Math.sign(S.wind), len = 16 + Math.abs(S.wind) * 1.1, px = 84, py = 20, wave = reduced ? 0 : Math.sin(T * 6) * 2.5;
+      const mast = () => { ctx.beginPath(); ctx.moveTo(px, py - 3); ctx.lineTo(px, py + 30); };
+      const flag = () => { ctx.beginPath(); ctx.moveTo(px, py); ctx.quadraticCurveTo(px + wd * len * 0.5, py + 2 + wave, px + wd * len, py + 7 - wave); ctx.quadraticCurveTo(px + wd * len * 0.5, py + 12 + wave, px, py + 14); ctx.closePath(); };
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.strokeStyle = INK; ctx.lineWidth = 5; mast(); ctx.stroke(); flag(); ctx.stroke();
+      ctx.strokeStyle = '#f7ead9'; ctx.lineWidth = 2; mast(); ctx.stroke();
+      ctx.fillStyle = '#ffc56b'; flag(); ctx.fill();
+      this.tag('wind ' + Math.abs(S.wind), px, py + 46, '#f7ead9', '600 12px "Bricolage Grotesque", system-ui, sans-serif');
+    }
     const big = (text: string, c: string, al: number) => {
       ctx.globalAlpha = al; ctx.font = '400 ' + (text.length > 30 ? 24 : 34) + 'px "Bowlby One", "Arial Black", sans-serif'; ctx.textAlign = 'center';
       ctx.lineWidth = 7; ctx.strokeStyle = INK; ctx.lineJoin = 'round'; ctx.strokeText(text, W / 2, 70); ctx.fillStyle = c; ctx.fillText(text, W / 2, 70); ctx.globalAlpha = 1;

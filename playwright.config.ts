@@ -15,11 +15,11 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: 'http://localhost:4173',
-    trace: 'on-first-retry',
   },
   projects: [
     // The parallel suite: every spec except the perf probe.
-    { name: 'e2e', testIgnore: /perf\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
+    // A failing spec keeps its trace and a screenshot (CI uploads test-results/ as an artifact).
+    { name: 'e2e', testIgnore: /perf\.spec\.ts/, use: { ...devices['Desktop Chrome'], trace: 'retain-on-failure', screenshot: 'only-on-failure' } },
     // The perf probe runs after 'e2e' completes, so it has the machine to itself and its real
     // frame-timing measurement isn't skewed by neighbours competing for the CPU.
     { name: 'perf', testMatch: /perf\.spec\.ts/, dependencies: ['e2e'], use: { ...devices['Desktop Chrome'] } },

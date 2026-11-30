@@ -27,6 +27,7 @@ export default tseslint.config(
       'react-hooks/exhaustive-deps': 'warn',
     },
   },
+  { files: ['public/sw.js'], languageOptions: { globals: globals.serviceworker } },
   {
     // Tests, tooling scripts and config run in Node (the e2e specs also evaluate code in the page).
     files: ['tests/**', '*.config.{js,ts}'],

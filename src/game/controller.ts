@@ -2,7 +2,7 @@
 // The single bridge between the imperative game and the React shell.
 
 import { Engine } from '../engine/engine.ts';
-import { realScheduler, type UIBridge } from '../engine/bridge.ts';
+import type { Scheduler, UIBridge } from '../engine/bridge.ts';
 import { H, AMIN, AMAX } from '../engine/constants.ts';
 import { SHAPES, type ShapeTool } from '../data/shapes.ts';
 import type { MatchConfig, DraftView, GameOverResult, Tank } from '../engine/types.ts';
@@ -52,8 +52,14 @@ export class GameController {
       onGameOver: (r: GameOverResult) => { this.clearResume(); this.store.overResult = r; this.store.overlay = 'over'; this.store.bump(); },
       closeOverlays: () => { this.store.overlay = null; this.store.bump(); },
     };
-    this.engine = new Engine(ui, this.audio, realScheduler);
-    this.engine.reduced = !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Turn steps (AI thinking, the result screen) run from timers, outside the frame loop: guard
+    // them too, or an error there would silently leave the match waiting forever.
+    const scheduler: Scheduler = { set: (fn, ms) => { setTimeout(() => this.safely(fn), ms); } };
+    this.engine = new Engine(ui, this.audio, scheduler);
+    // Follow the OS "reduce motion" setting, including when it is switched mid-session.
+    const motion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    this.engine.reduced = !!motion?.matches;
+    motion?.addEventListener?.('change', (e) => { this.engine.reduced = e.matches; });
     this.audio.gate = () => !!this.engine.S && !this.engine.S.demo;
     this.audio.onState = () => { this.store.soundState = this.audio.state; this.store.bump(); };
   }
@@ -82,6 +88,44 @@ export class GameController {
     const start = (data: unknown) => this.startFrom(data);
     if (hot?.ready) hot.ready(start);
     else start(hot?.data || {});
+  }
+
+  // ---- offline ----
+  /** Register the service worker that keeps the app shell for offline play. main.tsx calls this in
+   *  production builds only: in dev a worker would serve stale modules, and the e2e build leaves it
+   *  off so the match specs always hit the network (the offline spec turns it on itself). */
+  enableOffline(): void {
+    if (!('serviceWorker' in navigator)) return;
+    const go = (): void => {
+      navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then((reg) => {
+        // Hand the worker everything this page loaded, so one visit is enough to go offline: those
+        // requests went out before the worker was in control, so it never saw them.
+        const urls = performance.getEntriesByType('resource').map((e) => e.name).filter((u) => u.startsWith(location.origin));
+        reg.active?.postMessage({ type: 'shell', urls: [location.origin + '/', ...urls] });
+      }).catch(() => { /* offline support is a bonus; the game runs fine without it */ });
+    };
+    if (document.readyState === 'complete') go(); else window.addEventListener('load', go, { once: true });
+  }
+
+  // ---- crash handling ----
+  /** Run a piece of engine work; if it throws, stop play and show the crash screen instead of
+   *  leaving a frozen field. (The resume snapshot from the start of the turn is left in place.) */
+  private safely(fn: () => void): void {
+    try { fn(); } catch (e) { this.fail(e); }
+  }
+  private fail(e: unknown): void {
+    console.error('Crater Club stopped on an error', e);
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.store.crash = e instanceof Error ? e.message : String(e);
+    this.store.overlay = 'crash';
+    this.store.bump();
+  }
+  /** Leave the crash screen: back into the saved match, or to setup. */
+  recover(resume: boolean): void {
+    this.store.crash = null;
+    if (resume && this.store.hasResume) { this.resumeLast(); return; }
+    this.safely(() => { this.showMenu(); this.startLoop(); });
   }
 
   // ---- sound ----
@@ -125,7 +169,12 @@ export class GameController {
       this.store.overlay = null;
       this.store.bump();
       this.startLoop();
-    } catch { /* corrupt snapshot — drop it and stay on the menu */ this.clearResume(); }
+    } catch {
+      // Unreadable snapshot: drop it. restore() checks a save before touching the live game, but
+      // rebuild the menu's demo match anyway so the field behind the menu is never left half-built.
+      this.clearResume();
+      this.safely(() => { this.showMenu(); this.startLoop(); });
+    }
   }
 
   private startFrom(data: unknown): void {
@@ -152,28 +201,25 @@ export class GameController {
 
   startMatch(): void {
     this.audio.wake();
-    this.engine.newGame(this.buildConfig(), false);
-    this.store.overResult = null;
-    this.startLoop();
+    this.safely(() => { this.engine.newGame(this.buildConfig(), false); this.store.overResult = null; this.startLoop(); });
   }
   startPlayground(): void {
     this.audio.wake();
-    this.engine.newGame(this.engine.playCfg(this.settings), false);
-    this.startLoop();
+    this.safely(() => { this.engine.newGame(this.engine.playCfg(this.settings), false); this.startLoop(); });
   }
   newMap(): void {
-    if (this.engine.S && this.engine.S.sandbox) this.engine.newGame(this.engine.S.cfg, false);
+    if (this.engine.S && this.engine.S.sandbox) this.safely(() => this.engine.newGame(this.engine.S.cfg, false));
   }
   rematch(): void {
     this.store.overResult = null;
-    this.engine.newGame(this.engine.S.cfg, false);
+    this.safely(() => this.engine.newGame(this.engine.S.cfg, false));
   }
 
   private buildConfig(): MatchConfig {
     const s = this.settings;
     return {
       players: s.players.map((p) => ({ type: p.type })),
-      mode: s.mode, volleys: s.volleys, health: s.health, teams: s.teams, deal: s.deal,
+      mode: s.mode, volleys: s.volleys, health: s.health, teams: s.teams, deal: s.deal, tracer: s.tracer,
       wind: s.wind, size: s.size, biome: s.biome, time: s.time, weather: s.weather,
     };
   }
@@ -222,9 +268,11 @@ export class GameController {
       this.last = now;
       // keep canvas backing in sync with world width (it changes per match)
       if (this.cv && this.engine.W && Math.abs(this.cv.height / this.cv.width - H / this.engine.W) > 0.001) this.resize();
-      this.engine.advance(real);
-      this.persistResume();
-      if (this.renderer && this.engine.S) this.renderer.draw(this.engine);
+      try {
+        this.engine.advance(real);
+        this.persistResume();
+        if (this.renderer && this.engine.S) this.renderer.draw(this.engine);
+      } catch (e) { this.fail(e); return; } // stop the loop; the crash screen offers the ways out
       this.raf = requestAnimationFrame(frame);
     };
     this.raf = requestAnimationFrame(frame);
@@ -260,11 +308,11 @@ export class GameController {
     this.store.bump();
   }
   selectWeapon(i: number): void { if (!this.canHuman()) return; this.engine.unarm(); this.engine.cur().sel = i; this.store.bump(); }
-  drive(d: number): void { if (!this.canHuman()) return; this.unarm(); if (this.engine.startMove(this.engine.cur(), d)) this.store.bump(); }
+  drive(d: number): void { if (!this.canHuman()) return; this.unarm(); this.safely(() => { if (this.engine.startMove(this.engine.cur(), d)) this.store.bump(); }); }
   shapeNow(tool: string): void {
     if (!this.canHuman()) return;
     this.selTool = tool as ShapeTool;
-    this.unarm(); this.engine.doShape(this.engine.cur(), tool);
+    this.unarm(); this.safely(() => { this.engine.doShape(this.engine.cur(), tool); });
   }
   /** Touch has no hover, so a tap can't preview-then-commit the way a mouse does: the first tap
    *  highlights the tool and draws its preview, a second tap on the same tool applies it. */
@@ -297,7 +345,7 @@ export class GameController {
   pressFire(): void {
     this.audio.wake();
     if (!this.canHuman()) return;
-    if (this.settings.confirm === 'off' || this.engine.isArmed()) this.engine.fire();
+    if (this.settings.confirm === 'off' || this.engine.isArmed()) this.safely(() => this.engine.fire());
     else this.engine.arm();
     this.store.bump();
   }
@@ -311,7 +359,7 @@ export class GameController {
     if (this.store.overlay !== 'picker') return;
     this.engine.paused = false; this.store.overlay = null; this.store.bump();
   }
-  pickDraft(i: number): void { this.engine.pick(i); }
+  pickDraft(i: number): void { this.safely(() => this.engine.pick(i)); }
 
   private onKey = (e: KeyboardEvent): void => {
     if (e.key === 'Escape' && this.store.overlay === 'picker') { this.closePicker(); return; }

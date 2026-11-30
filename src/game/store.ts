@@ -4,7 +4,7 @@
 
 import type { DraftView, GameOverResult } from '../engine/types.ts';
 
-export type Overlay = 'menu' | 'draft' | 'picker' | 'over' | null;
+export type Overlay = 'menu' | 'draft' | 'picker' | 'over' | 'crash' | null;
 
 export class Store {
   version = 0;
@@ -14,6 +14,8 @@ export class Store {
   soundState: 'off' | 'paused' | 'high' | 'mid' | 'low' = 'high';
   /** A resumable match snapshot is in localStorage (enables the menu's Resume button). */
   hasResume = false;
+  /** Message of the error that stopped play (shown by the crash overlay). */
+  crash: string | null = null;
 
   private listeners = new Set<() => void>();
 
