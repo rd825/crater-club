@@ -1,4 +1,8 @@
+import { useRef } from 'react';
 import { useGame, useVersion } from './ctx.tsx';
+import { useDialog } from './useDialog.ts';
+import { BIOMES } from '../data/biomes.ts';
+import { WEATHER } from '../data/weather.ts';
 import { OPTS, type Settings } from '../data/options.ts';
 import { MAXP, SEATS, type PlayerType } from '../engine/constants.ts';
 
@@ -13,6 +17,8 @@ const PLAYER_OPTS: [PlayerType, string][] = [
 export function Menu(): React.JSX.Element {
   const g = useGame();
   useVersion();
+  const ref = useRef<HTMLDivElement>(null);
+  useDialog(ref);
   const s = g.settings;
 
   const set = (patch: Partial<Settings>) => g.saveSettings({ ...s, ...patch, players: patch.players ?? s.players });
@@ -26,9 +32,17 @@ export function Menu(): React.JSX.Element {
 
   const amountField = s.mode === 'health' ? 'health' : 'volleys';
   const amountLabel = s.mode === 'health' ? 'Starting health' : 'Volleys each';
+  // Two teams split the seats down the middle, so they need an even count of four or more;
+  // otherwise the engine plays everyone for themselves. Say so rather than ignore the choice.
+  const teamsOff = s.teams === 'teams' && (s.players.length < 4 || s.players.length % 2 !== 0);
+  const cap = (t: string): string => t[0].toUpperCase() + t.slice(1);
+  const notes = [
+    s.biome !== 'random' && `${BIOMES[s.biome].label}: ${BIOMES[s.biome].blurb}`,
+    s.weather !== 'random' && s.weather !== 'clear' && `${cap(WEATHER[s.weather].label)}: ${WEATHER[s.weather].blurb}`,
+  ].filter(Boolean) as string[];
 
   return (
-    <div className="overlay open" role="dialog" aria-modal="true" aria-label="Game setup">
+    <div className="overlay open" role="dialog" aria-modal="true" aria-label="Game setup" ref={ref} tabIndex={-1}>
       <div className="sheet setup">
         <h1>Crater Club</h1>
         <p className="lede">Every turn you shape the ground, then fire across it. Dig tunnels, flood craters and bury your rivals.</p>
@@ -37,9 +51,9 @@ export function Menu(): React.JSX.Element {
           <div className="group tanks">
             <div className="grow"><strong>Tanks</strong>
               <div className="stepper">
-                <button type="button" onClick={() => setCount(-1)} disabled={s.players.length <= 2}>−</button>
-                <span>{s.players.length}</span>
-                <button type="button" onClick={() => setCount(1)} disabled={s.players.length >= MAXP}>+</button>
+                <button type="button" aria-label="Fewer tanks" onClick={() => setCount(-1)} disabled={s.players.length <= 2}>−</button>
+                <span aria-live="polite" aria-label={`${s.players.length} tanks`}>{s.players.length}</span>
+                <button type="button" aria-label="More tanks" onClick={() => setCount(1)} disabled={s.players.length >= MAXP}>+</button>
               </div>
             </div>
             <div className="playerRows">
@@ -65,7 +79,9 @@ export function Menu(): React.JSX.Element {
               <Field label="Weapons" k="deal" value={s.deal} onChange={(v) => set({ deal: v as Settings['deal'] })} />
               <Field label="Confirm shots" k="confirm" value={s.confirm} onChange={(v) => set({ confirm: v as Settings['confirm'] })} />
               <Field label="Sides" k="teams" value={s.teams} onChange={(v) => set({ teams: v as Settings['teams'] })} />
+              <Field label="Tracer round" k="tracer" value={s.tracer} onChange={(v) => set({ tracer: v as Settings['tracer'] })} />
             </div>
+            {teamsOff && <p className="note warn">Teams need an even number of tanks, four or more. With {s.players.length}, this match will be everyone for themselves.</p>}
           </div>
 
           <div className="group">
@@ -77,22 +93,23 @@ export function Menu(): React.JSX.Element {
               <Field label="Weather" k="weather" value={s.weather} onChange={(v) => set({ weather: v })} />
               <Field label="Wind" k="wind" value={s.wind} onChange={(v) => set({ wind: v })} />
             </div>
+            {notes.map((n) => <p key={n} className="note">{n}</p>)}
           </div>
         </div>
 
         {g.store.hasResume && (
           <div className="go resume">
-            <button type="button" className="primary" onClick={() => g.resumeLast()}>Resume last match</button>
+            <button type="button" className="primary" data-autofocus onClick={() => g.resumeLast()}>Resume last match</button>
             <button type="button" className="ghost" onClick={() => g.clearResume()} aria-label="Discard the saved match">Discard</button>
           </div>
         )}
         <div className="go">
-          <button type="button" className="primary" onClick={() => g.startMatch()}>Start match</button>
+          <button type="button" className="primary" data-autofocus={g.store.hasResume ? undefined : true} onClick={() => g.startMatch()}>Start match</button>
           <button type="button" className="ghost" onClick={() => g.startPlayground()}>Playground</button>
         </div>
         <details className="howto">
           <summary>How to play</summary>
-          <p><kbd>←</kbd><kbd>→</kbd> aim the barrel (even below level, to shoot downhill) and <kbd>↑</kbd><kbd>↓</kbd> set power. <kbd>Q</kbd><kbd>E</kbd> switch weapon, <kbd>Space</kbd> fires. <kbd>A</kbd><kbd>D</kbd> switch shaping tool and <kbd>Enter</kbd> shapes the ground; <kbd>Z</kbd><kbd>X</kbd> drive. You can also drag from your tank to aim.</p>
+          <p><kbd>←</kbd><kbd>→</kbd> aim the barrel (even below level, to shoot downhill) and <kbd>↑</kbd><kbd>↓</kbd> set power. <kbd>Q</kbd><kbd>E</kbd> switch weapon, <kbd>Space</kbd> fires. <kbd>A</kbd><kbd>D</kbd> switch shaping tool and <kbd>Enter</kbd> shapes the ground; <kbd>Z</kbd><kbd>X</kbd> drive. You can also drag from your tank to aim. The opening tracer round is a free ranging shot: five flags show where your aim and its neighbours would land.</p>
         </details>
       </div>
     </div>

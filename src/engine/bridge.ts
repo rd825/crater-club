@@ -48,13 +48,6 @@ export interface Scheduler {
   set(fn: () => void, ms: number): void;
 }
 
-/** Browser scheduler. */
-export const realScheduler: Scheduler = {
-  set: (fn, ms) => {
-    setTimeout(fn, ms);
-  },
-};
-
 export const silentUI: UIBridge = {
   onSync() {},
   onAim() {},

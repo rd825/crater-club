@@ -1,0 +1,8 @@
+# Netlify response headers (copied to dist/ by the build).
+
+/manifest.webmanifest
+  Content-Type: application/manifest+json
+
+# The service worker must always be re-checked, or a stale one could pin an old build.
+/sw.js
+  Cache-Control: no-cache

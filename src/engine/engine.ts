@@ -7,7 +7,7 @@
 // No DOM, canvas, or WebAudio: side effects go through the injected UI/Audio/Scheduler bridges.
 
 import {
-  H, REF, CELL, SIZES, ARSENAL, SEATS, HAZ, WATERC, LAVAC, AMIN, AMAX, GAME_SPEED,
+  H, REF, CELL, SIZES, ARSENAL, SEATS, HAZ, WATERC, LAVAC, AMIN, AMAX, GAME_SPEED, MAXP, TYPES,
   AIR, DIRT, LOOSE, WATER, LAVA, TURF, BUILT, ROCK, STONE, ICE, SOLID,
   OOB, GROUND, LIQ, type PlayerType,
 } from './constants.ts';
@@ -140,7 +140,7 @@ export class Engine {
       tanks: [], live: [], scores: [], shots: [], turn: 0, round: 1, phase: 'aim', wind: 0, lastId: null,
       projs: [], events: [], parts: [], floats: [], booms: [], bolts: [], props: [], drops: [], holes: [], bombs: [], goos: [], puffs: [], bits: [], sources: [],
       flash: 0, shake: 0, time: 0, tickN: 0, settleT: 0, flowT: 0, hazardDone: true, burnDone: true, slowT: 0, z: 1, zx: W / 2, zy: H / 2, dramaAt: 0,
-      traces: [], marks: [], tracerRound: !demo && !sandbox, curTrace: [], pool: [], pickTurn: 0, aiPlan: null, banner: null,
+      traces: [], marks: [], tracerRound: !demo && !sandbox && cfg.tracer !== 'off', curTrace: [], pool: [], pickTurn: 0, aiPlan: null, banner: null,
       maxHold: 1, precip: null,
     };
     g.maxHold = Math.ceil(g.per / KINDS);
@@ -449,12 +449,38 @@ export class Engine {
     this.stable = {
       v: 5, seed: S.cfg.seed, cfg: S.cfg, env: S.env, tracer: S.tracerRound, marks: S.marks, grid: grid.encodeGrid(this.G),
       scores: S.scores.slice(), turn: S.turn, round: S.round, shots: S.shots.slice(), wind: S.wind, props: S.props, bombs: S.bombs, goos: S.goos, lastId: S.lastId,
-      stats: S.stats.map((s) => ({ ...s })),
+      stats: S.stats.map((s) => ({ ...s })), sources: S.sources,
       tanks: S.tanks.map((t) => ({ x: t.x, y: t.y, angle: t.angle, power: t.power, weapons: t.weapons.slice(), sel: t.sel, fuel: t.fuel, hp: t.hp, dead: t.dead, shield: t.shield, hiccup: t.hiccup, rooted: t.rooted || 0, burning: t.burning || 0, usedShapes: t.usedShapes.slice() })),
     };
   }
 
+  /** Throw unless `d` is a snapshot restore() can rebuild completely. Saves come back from
+   *  localStorage (possibly written by an older build, or edited), so nothing in one is trusted —
+   *  and restore() must not start replacing the live game until the whole thing has been checked. */
+  private checkSnapshot(d: Record<string, unknown>): void {
+    const bad = (why: string): never => { throw new Error('Unreadable saved match (' + why + ')'); };
+    const cfg = d.cfg as MatchConfig | undefined, env = d.env as Env | undefined;
+    if (d.v !== 5) bad('version');
+    const players = cfg && Array.isArray(cfg.players) ? cfg.players : [], n = players.length;
+    if (!cfg || n < 2 || n > MAXP || !players.every((p) => p && (p.type === 'target' || (TYPES as readonly string[]).includes(p.type)))) bad('players');
+    if (!env || !BIOMES[env.biome] || !TIMES[env.time] || !WEATHER[env.weather] || !(env.W > 0)) bad('battlefield');
+    const tanks = d.tanks as Partial<Tank>[] | undefined;
+    if (!Array.isArray(tanks) || tanks.length !== n) bad('tanks');
+    for (const t of tanks!) {
+      if (!t || !Number.isFinite(t.x) || !Number.isFinite(t.y) || !Array.isArray(t.weapons)) bad('tank');
+      // A weapon this build doesn't know would crash the moment it was selected.
+      if (!t.weapons!.every((id) => typeof id === 'string' && !!WEAPONS[id])) bad('weapons');
+    }
+    for (const k of ['scores', 'shots']) { const a = d[k]; if (!Array.isArray(a) || a.length !== n || !a.every((v) => Number.isFinite(v))) bad(k); }
+    if (!Number.isInteger(d.turn) || (d.turn as number) < 0 || (d.turn as number) >= n) bad('turn');
+    const rle = d.grid as number[] | undefined;
+    let cells = 0;
+    if (Array.isArray(rle)) for (let i = 1; i < rle.length; i += 2) cells += rle[i];
+    if (!Array.isArray(rle) || cells !== grid.makeGrid(env!.W, H).g.length) bad('terrain');
+  }
+
   restore(d: Record<string, unknown>): void {
+    this.checkSnapshot(d);
     const env = d.env as Env;
     this.W = env.W || REF;
     this.S = this.baseGame(d.cfg as MatchConfig, false, env); this.paused = false; this.armed = false;
@@ -464,7 +490,9 @@ export class Engine {
     S.scores = d.scores as number[]; S.turn = d.turn as number; S.round = (d.round as number) || 1; S.shots = d.shots as number[]; S.wind = d.wind as number;
     S.props = (d.props as Game['props']) || []; S.bombs = (d.bombs as Game['bombs']) || []; S.goos = (d.goos as Game['goos']) || []; S.lastId = (d.lastId as string) || null;
     const cfg = d.cfg as MatchConfig, savedTanks = d.tanks as Partial<Tank>[];
-    // `stats` joined the v5 snapshot later; an older save simply starts its tallies from zero.
+    // Springs and vents, so a resumed pond or lava lake keeps refilling. (`sources` and `stats` joined
+    // the v5 snapshot later: an older save has no springs and starts its tallies from zero.)
+    if (Array.isArray(d.sources)) S.sources = d.sources as Game['sources'];
     const stats = d.stats as Partial<TankStats>[] | undefined;
     if (Array.isArray(stats) && stats.length === S.stats.length) S.stats = stats.map((s) => ({ ...newStats(), ...s }));
     S.tanks = savedTanks.map((t, i) => Object.assign(this.mkTank(i, t.x!, cfg.players[i].type, cfg.health), t));
@@ -1538,10 +1566,15 @@ export class Engine {
           const s2 = this.aiSolve(me, foe.x, foe.y - 7, foe, spec, true); if (s2.miss < 4000) sol = s2;
         }
         if (me.lastFoe !== foe.id) { me.rangeN = 0; me.lastFoe = foe.id; }
-        const k = Math.max(L.floor, Math.pow(L.learn, me.rangeN));
+        // Ranging: each shot at the same target tightens the spread. Fog hides where the last shot
+        // went (as it hides a human's trace), so in fog the computer learns from it half as fast.
+        const k = Math.max(L.floor, Math.pow(L.learn, me.rangeN * (S.env.weather === 'fog' ? 0.5 : 1)));
         a = clamp(sol.a + this.gauss() * (L.sa * k * (spec.straight ? 0.5 : 1)), 0, 180);
         p = clamp(sol.p + this.gauss() * (L.sp * k), 5, 100);
         me.rangeN++;
+        // A hiccuping tank fires mirrored (see fire()). A sharp crew notices and pre-inverts its aim
+        // so the shot comes out as planned; a green one is caught out. Rookies never notice.
+        if (me.hiccup && this.rnd() < L.smart) { a = 180 - a; p = 105 - p; }
       }
       g.aiPlan = { a0: me.angle, p0: me.power, a, p, t: 0, dur: g.demo ? 0.6 : 1 };
       this.ui.onSync();

@@ -49,11 +49,14 @@ src/
   audio/     WebAudio sfx (implements AudioBridge)
   game/      controller.ts (owns engine + renderer + rAF loop + input + settings + resume),
              store.ts (useSyncExternalStore)
-  ui/        React shell: App, Hud (score bar + dock), Menu, Draft, Picker, GameOver
+  ui/        React shell: App, Hud (score bar + dock), Menu, Draft, Picker, GameOver, Crash;
+             useDialog (focus-in + Tab trap for every overlay)
 tests/
   unit/      Vitest — data, rng, grid, sim, impact (per-weapon), match, mechanics, resume,
-             ai (solver fidelity + match tallies)
-  e2e/       Playwright — match matrix, playground, human, resume, perf (FAST time-warp shim)
+             ai (solver fidelity + match tallies), tracer-hiccup-snapshot (options, AI awareness,
+             snapshot validation)
+  e2e/       Playwright — match matrix, playground, human, resume, perf (FAST time-warp shim),
+             ui (dialogs, draft, leave-match, crash recovery), offline (service worker)
   visual/    visual-diff.mjs — screenshots this build vs legacy/index.html; reporting tool
   helpers/   headless match harness (FakeClock + runMatch)
 ```
@@ -75,6 +78,15 @@ tests/
   plus the optional per-tank `stats` tallies shown on the final screen).
   `controller.ts` mirrors it to `localStorage` (menu "Resume last match") and also honors the
   `window.claude.hot` host bridge on boot.
+- **Restore is all-or-nothing:** `restore()` runs `checkSnapshot()` first and throws before it
+  touches `S`/`G`, so a bad save can never leave a half-built game. Add new snapshot fields as
+  optional (older saves must still load) and validate anything `restore()` will index with.
+- **Crashes surface, they don't freeze:** the controller wraps the frame loop, every scheduled turn
+  step and the input entry points in `safely()`; an engine error stops the loop and opens the
+  Crash overlay (resume from the last turn / back to setup). Don't add engine calls that bypass it.
+- **Offline:** `public/sw.js` caches the app shell (network-first page, cache-first hashed assets).
+  `controller.enableOffline()` registers it — production builds only, never dev or the e2e build
+  (`tests/e2e/offline.spec.ts` turns it on itself). `public/_headers` sets Netlify headers.
 - **Test hook:** `window.__crater` (the controller) is exposed only in `vite dev` and the e2e build
   (`import.meta.env.DEV || import.meta.env.MODE === 'e2e'`), never in a plain production `vite
   build`. The e2e `webServer` builds with `npm run build:e2e`.

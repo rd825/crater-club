@@ -1,15 +1,19 @@
+import { useRef } from 'react';
 import { useGame, useVersion } from './ctx.tsx';
+import { useDialog } from './useDialog.ts';
 import { WEAPONS } from '../data/weapons.ts';
 import { iconSrc } from '../render/sprites.ts';
 
 export function Picker(): React.JSX.Element | null {
   const g = useGame();
   useVersion();
+  const ref = useRef<HTMLDivElement>(null);
+  useDialog(ref);
   const S = g.engine.S;
   if (!S?.sandbox) return null;
   const t = g.engine.cur();
   return (
-    <div className="overlay open" role="dialog" aria-modal="true" aria-label="Weapon picker">
+    <div className="overlay open" role="dialog" aria-modal="true" aria-label="Weapon picker" ref={ref} tabIndex={-1}>
       <div className="sheet wide">
         <h2>All {t.weapons.length} weapons</h2>
         <p className="lede">Pick one to load it. Nothing runs out in the playground.</p>

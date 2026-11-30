@@ -45,6 +45,8 @@ export interface MatchConfig {
   biome: string;
   time: string;
   weather: string;
+  /** 'off' skips the opening no-damage ranging round. */
+  tracer?: 'on' | 'off';
   sandbox?: boolean;
   seed?: number;
 }

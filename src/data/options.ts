@@ -16,6 +16,7 @@ export interface Settings {
   deal: Deal;
   teams: Teams;
   confirm: 'on' | 'off';
+  tracer: 'on' | 'off';
   size: string;
   biome: string;
   time: string;
@@ -27,6 +28,7 @@ export const OPTS: Record<string, [string, string][]> = {
   mode: [['volleys', 'Most damage dealt'], ['health', 'Last tank standing']],
   deal: [['draft', 'Draft them in turn'], ['random', 'Random deal']],
   confirm: [['on', 'On'], ['off', 'Off']],
+  tracer: [['on', 'On'], ['off', 'Off']],
   teams: [['ffa', 'Everyone for themselves'], ['teams', 'Two teams, left against right']],
   biome: ([['random', 'Random']] as [string, string][]).concat(Object.keys(BIOMES).map((k) => [k, BIOMES[k].label])),
   size: [['auto', 'Auto'], ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']],
@@ -43,6 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
   deal: 'draft',
   teams: 'ffa',
   confirm: 'on',
+  tracer: 'on',
   size: 'auto',
   biome: 'random',
   time: 'random',
