@@ -241,21 +241,19 @@ export class Renderer {
         for (let s = 3; s >= 0; s--) { const wx = p.x - Math.cos(ang) * s * 3.4, wy = p.y - Math.sin(ang) * s * 3.4 + Math.sin(T * 20 + s) * 2.2; ctx.beginPath(); ctx.arc(wx, wy, rad - s * 0.5, 0, 6.2832); ctx.fill(); ctx.stroke(); }
       } else if (p.beam) { // Energy weapons: a bright diamond bolt
         ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang); ctx.fillStyle = '#eef8ff'; ctx.beginPath(); ctx.moveTo(rad * 1.7, 0); ctx.lineTo(0, rad * 0.95); ctx.lineTo(-rad * 1.3, 0); ctx.lineTo(0, -rad * 0.95); ctx.closePath(); ctx.fill(); ctx.restore();
-      } else if (p.straight && (p.bore || 0) > 0) { // Nail Gun / spikes: a steel nail
         ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang); ctx.strokeStyle = '#d8dde6'; ctx.lineCap = 'round'; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(5, 0); ctx.stroke(); ctx.fillStyle = '#f0f3f8'; ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(2, -2.6); ctx.lineTo(2, 2.6); ctx.closePath(); ctx.fill(); ctx.lineCap = 'butt'; ctx.restore();
-      } else if (p.homing && !p.seek) { // Guided shots: a finned missile pointing where it flies
         ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang); ctx.fillStyle = c; ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(rad * 1.9, 0); ctx.lineTo(-rad, rad * 0.85); ctx.lineTo(-rad * 0.5, 0); ctx.lineTo(-rad, -rad * 0.85); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#fff6df'; ctx.beginPath(); ctx.arc(rad * 0.4, 0, rad * 0.4, 0, 6.2832); ctx.fill(); ctx.restore();
       } else {
-        // Most weapons: fly the weapon's own icon (recoloured game-icons silhouette) instead of a
-        // bare glowing circle. Hornet seeds (seek) and any shot whose icon hasn't decoded yet fall
-        // back to the round shot below.
+        // Everything else flies an icon (see flightIcon in weapon-icons.ts): a rocket for nearly
+        // every weapon, a ball for the ones that bounce or roll, a swirling disc for black holes.
+        // Hornet seeds (seek), the Tracer and any shot whose icon hasn't decoded yet fall back to
+        // the round shot below.
         const chip = p.seek ? null : weaponChip(p.wid, c);
         if (chip) {
           const isz = clamp(rad * 4.5, 20, 36);
           const fo = iconFlight(p.wid);
           ctx.save(); ctx.translate(p.x, p.y);
-          // Point directional icons down the shot; spin only the round/self-spinning ones; hold the
-          // rest upright (a rocket or bomb tumbling after firing looks wrong). Pointing is a steady
+          // The rocket points down the shot; the ball and the black hole spin. Pointing is a steady
           // per-frame orientation, not motion, so it's kept even under reduced-motion.
           if (fo.base != null) ctx.rotate(ang - fo.base);
           else if (fo.spin && !reduced) ctx.rotate(p.rot ?? T * 2.4 * Math.sign(p.vx || 1)); // physics-driven spin (rolls/bounces/gravity); constant fallback
