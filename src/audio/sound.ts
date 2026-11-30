@@ -113,8 +113,6 @@ export class WebAudio implements AudioBridge {
   boom(r: number) { this.noise(0.25 + r / 140, clamp(r / 90, 0.12, 0.5), 1400, 90); this.tone(120, 40, 0.25, clamp(r / 160, 0.05, 0.3), 'sine'); }
   splash() { this.noise(0.45, 0.28, 2600, 500); }
   sizzle() { this.noise(0.7, 0.16, 5200, 1800); }
-  /** Your move: a soft rising two-note cue when a human's turn opens. */
-  turn() { this.tone(392, 400, 0.11, 0.07, 'sine'); this.tone(587, 600, 0.16, 0.07, 'sine', 0.09); }
   /** Treads: a short low engine rumble as a tank starts to drive. */
   drive() { this.noise(0.3, 0.14, 240, 110); this.tone(72, 54, 0.3, 0.1, 'sawtooth'); }
   /** A weapon taken in the draft. */

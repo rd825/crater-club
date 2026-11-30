@@ -384,7 +384,7 @@ export class Engine {
     // A human's turn clock (see tick()): only real matches, and only when the match set one.
     S.turnT = !t.isAI && !S.sandbox && !S.demo && (S.cfg.timer || 0) > 0 ? S.cfg.timer! : -1;
     this.ui.onSync(); this.saveStable();
-    if (t.isAI) this.planAI(); else this.audio.turn();
+    if (t.isAI) this.planAI();
   }
 
   endTurn(): void {
