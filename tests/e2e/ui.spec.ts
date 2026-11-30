@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { startMatch, captureErrors } from './helpers.ts';
+import { FAST, startMatch, captureErrors } from './helpers.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -19,22 +19,43 @@ test('setup opens focused on Start match and keeps Tab inside the dialog', async
     expect(await page.evaluate(() => !!document.activeElement?.closest('.overlay'))).toBe(true);
   }
   // an option that can't apply says so instead of being silently ignored
-  await page.evaluate(() => { const g = (window as any).__crater; g.saveSettings({ ...g.settings, teams: 'teams', players: [{ type: 'human' }, { type: 'regular' }, { type: 'ace' }] }); });
+  await page.evaluate(() => { const g = (window as any).__crater; g.saveSettings({ ...g.settings, teams: 'teams', players: [{ type: 'human' }, { type: 'regular' }] }); });
+  await expect(page.locator('.note.warn')).toContainText('Teams need three or more tanks');
   await expect(page.locator('.note.warn')).toContainText('everyone for themselves');
   expect(cap.errors).toEqual([]);
 });
 
-test('the Menu button asks before leaving a live match', async ({ page }) => {
+test('Menu pauses a live match: resume keeps playing, Leave goes to setup with the match resumable', async ({ page }) => {
   const cap = captureErrors(page);
   await boot(page);
   await startMatch(page, { players: [{ type: 'human' }, { type: 'regular' }], volleys: 3, seed: 11 });
-  const menu = page.locator('.barbtns button').last(); // Sound, ?, Menu
-  await expect(menu).toHaveText('Menu');
-  await menu.click();
-  await expect(menu).toHaveText('Leave match?');
-  expect(await page.evaluate(() => (window as any).__crater.store.overlay)).toBeNull(); // still playing
-  await menu.click();
-  await expect(page.getByRole('dialog', { name: 'Game setup' })).toBeVisible();
+  await page.waitForFunction(() => (window as any).__crater.engine.canHuman());
+  await page.waitForFunction(() => (window as any).__crater.store.hasResume);
+  const paused = page.getByRole('dialog', { name: 'Paused' });
+
+  await page.locator('.barbtns button').last().click(); // Sound, ?, Menu
+  await expect(paused).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__crater.engine.paused)).toBe(true);
+  await paused.getByRole('button', { name: 'Resume' }).click();
+  await expect(paused).toBeHidden();
+  expect(await page.evaluate(() => { const g = (window as any).__crater; return !g.engine.paused && g.engine.canHuman(); })).toBe(true);
+
+  // P opens it too, and Escape closes it
+  await page.keyboard.press('p');
+  await expect(paused).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(paused).toBeHidden();
+
+  // preferences on the sheet take effect at once
+  await page.keyboard.press('p');
+  await paused.getByLabel('Text size').selectOption('large');
+  expect(await page.evaluate(() => document.documentElement.classList.contains('big-text'))).toBe(true);
+  await paused.getByLabel('Text size').selectOption('normal');
+
+  await paused.getByRole('button', { name: 'Leave match' }).click();
+  const setup = page.getByRole('dialog', { name: 'Game setup' });
+  await expect(setup).toBeVisible();
+  await expect(setup.getByRole('button', { name: 'Resume last match' })).toBeVisible();
   expect(cap.errors).toEqual([]);
 });
 
@@ -108,8 +129,10 @@ test('How to play opens from setup, and from a match where it pauses play', asyn
   await page.locator('.barbtns').getByRole('button', { name: 'How to play' }).click();
   await expect(help).toBeVisible();
   expect(await page.evaluate(() => (window as any).__crater.engine.paused)).toBe(true);
-  await help.getByRole('button', { name: 'Got it' }).click();
+  // Escape closes the guide and goes straight back to play (it must not fall through to Pause)
+  await page.keyboard.press('Escape');
   await expect(help).toBeHidden();
+  await expect(page.getByRole('dialog', { name: 'Paused' })).toBeHidden();
   expect(await page.evaluate(() => { const g = (window as any).__crater; return !g.engine.paused && g.store.overlay === null && g.engine.canHuman(); })).toBe(true);
   expect(cap.errors).toEqual([]);
 });
@@ -163,5 +186,75 @@ test('the Glow effect lays an overlay exactly over the field, and only when swit
   expect(await page.evaluate(() => getComputedStyle(document.getElementById('glow')!).pointerEvents)).toBe('none');
   await page.evaluate(() => { const g = (window as any).__crater; g.saveSettings({ ...g.settings, glow: 'off' }); });
   await expect(glow).toBeHidden();
+  expect(cap.errors).toEqual([]);
+});
+
+test('the weapon codex lists all 100 weapons and fills in the weapons you have fired', async ({ page }) => {
+  const cap = captureErrors(page);
+  await boot(page);
+  await page.evaluate(() => localStorage.setItem('craterclub.record.v1', JSON.stringify({ played: 2, won: 1, bestShot: 41, damage: 90, weapons: { homer: { fired: 3, best: 41, total: 72 } }, history: [{ at: 1_800_000_000_000, title: 'Mint wins', won: true, code: 'ABCDE' }] })));
+  await page.reload();
+  await page.waitForFunction(() => !!(window as any).__crater);
+  await page.locator('.links').getByRole('button', { name: 'Weapons & record' }).click();
+  const codex = page.getByRole('dialog', { name: 'Weapons and record' });
+  await expect(codex.locator('.card')).toHaveCount(100);
+  await expect(codex.locator('.lede')).toContainText('2 played · 1 won · best shot 41');
+  await expect(codex.locator('.history li')).toContainText(['Mint wins']);
+  await codex.getByRole('searchbox').fill('homer');
+  await expect(codex.locator('.card.used')).toContainText('Fired 3 · best 41 · average 24');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Game setup' })).toBeVisible();
+  expect(cap.errors).toEqual([]);
+});
+
+test('a best-of-3 series counts games, and a map code rebuilds the same battlefield', async ({ page }) => {
+  const cap = captureErrors(page);
+  await boot(page);
+  await page.evaluate(() => { const g = (window as any).__crater; g.saveSettings({ ...g.settings, players: [{ type: 'human' }, { type: 'regular' }], teams: 'ffa', volleys: 1, deal: 'random', tracer: 'off', confirm: 'off', series: '3', biome: 'hills', time: 'noon', weather: 'clear' }); });
+  await page.getByRole('textbox', { name: 'Map code' }).fill('e2e map!');
+  expect(await page.evaluate(() => (window as any).__crater.settings.mapCode)).toBe('E2EMAP');
+  const field = () => page.evaluate(() => { const e = (window as any).__crater.engine; return JSON.stringify([e.S.cfg.code, e.S.tanks.map((t: any) => [Math.round(t.x), t.y, t.weapons]), e.S.wind]); });
+
+  await page.getByRole('button', { name: 'Start match' }).click();
+  await page.waitForFunction(() => (window as any).__crater.engine.canHuman());
+  const first = await field();
+  expect(first).toContain('E2EMAP');
+  // the field keeps its true 2:1 proportions and fits the stage
+  const box = await page.evaluate(() => { const c = document.getElementById('field')!, r = c.getBoundingClientRect(), s = c.parentElement!; return { ratio: r.width / r.height, fits: r.width <= s.clientWidth + 1 && r.height <= s.clientHeight + 1 }; });
+  expect(box.ratio).toBeCloseTo(2, 1);
+  expect(box.fits).toBe(true);
+
+  const over = page.getByRole('dialog', { name: 'Final result' });
+  await page.evaluate(() => { const e = (window as any).__crater.engine; e.loadAndAim('shell', e.S.tanks[1]); });
+  await page.locator('.act .fire').click();
+  await expect(over).toBeVisible({ timeout: 60_000 });
+  await expect(over.locator('.note.series')).toContainText('Game 1 · first to 2 wins');
+  await expect(over.locator('.sharenote')).toContainText('Map code E2EMAP');
+  await over.getByRole('button', { name: 'Next game' }).click();
+  await page.waitForFunction(() => (window as any).__crater.engine.canHuman());
+  expect(await page.evaluate(() => { const g = (window as any).__crater; return [g.store.series.game, g.engine.S.cfg.code]; })).toEqual([2, 'E2EMAP-2']);
+
+  // back at setup, starting again with the same code gives the identical opening position
+  await page.keyboard.press('p');
+  await page.getByRole('dialog', { name: 'Paused' }).getByRole('button', { name: 'Leave match' }).click();
+  await page.getByRole('button', { name: 'Start match' }).click();
+  await page.waitForFunction(() => (window as any).__crater.engine.canHuman());
+  expect(await field()).toBe(first);
+  expect(cap.errors).toEqual([]);
+});
+
+test('teams can be chosen per seat, and a turn timer fires the shot when it runs out', async ({ page }) => {
+  const cap = captureErrors(page);
+  await page.addInitScript(FAST);
+  await boot(page);
+  await page.evaluate(() => { const g = (window as any).__crater; g.saveSettings({ ...g.settings, players: [{ type: 'human' }, { type: 'regular' }, { type: 'regular' }], teams: 'teams', volleys: 1, deal: 'random', tracer: 'off', timer: '15', series: '1', mapCode: '', biome: 'hills', time: 'noon', weather: 'clear' }); });
+  await page.getByLabel('Seat 3 team').selectOption('0');
+  await page.getByLabel('Seat 2 team').selectOption('1');
+  await page.getByRole('button', { name: 'Start match' }).click();
+  await page.waitForFunction(() => !!(window as any).__crater.engine.S && !(window as any).__crater.engine.S.demo);
+  expect(await page.evaluate(() => (window as any).__crater.engine.S.teamOf)).toEqual([0, 1, 0]);
+  await expect(page.locator('.pcard .prole').first()).toContainText('Team A');
+  // nobody touches the controls: the clock runs out and the human's shot goes as aimed
+  await page.waitForFunction(() => (window as any).__crater.engine.S.stats[0].shots === 1, null, { timeout: 60_000 });
   expect(cap.errors).toEqual([]);
 });

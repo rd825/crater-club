@@ -175,13 +175,13 @@ export const WEAPONS: Record<string, Weapon> = {
 
   // Terrain build — raise cover
   rampart: { name: 'Rampart', desc: 'Raise a wall, climb it, and fire a shell from the high ground in one move.', rating: 3, spec: { r: 44, dmg: 26, wall: true } },
-  concrete: { name: 'Haymaker', desc: 'A heavy concussion shell: a solid blast that knocks every rival nearby clean off their footing — mind the fall.', rating: 3.4, spec: { r: 46, dmg: 28, kind: 'concuss', danger: 120 } },
+  haymaker: { name: 'Haymaker', desc: 'A heavy concussion shell: a solid blast that knocks every rival nearby clean off their footing — mind the fall.', rating: 3.4, spec: { r: 46, dmg: 28, kind: 'concuss', danger: 120 } },
   sandstone: { name: 'Sandstone', desc: 'A sand-and-chemical slurry that hardens into a dome of cover where it lands.', rating: 2.2, spec: { r: 24, dmg: 6, kind: 'build', bd: 'sandstone' } },
   grenadetowers: { name: 'Grenade Towers', desc: 'Raises two walls that lob live grenades while they build.', rating: 3.3, spec: { r: 40, dmg: 18, kind: 'build', bd: 'towers', danger: 90 } },
 
   // Ground attacks that still deal damage
   matterblaster: { name: 'Matter Blaster', desc: 'Draws the surrounding dirt into a core, then lets go in one enormous energy blast.', rating: 4, spec: { r: 72, dmg: 42, kind: 'elem', el: 'matter', danger: 130 } },
-  spikepit: { name: 'Uppercut', desc: 'A rising blast that punches the nearest rival high into the air — the landing does the rest.', rating: 3.4, spec: { r: 34, dmg: 20, kind: 'uppercut', danger: 90 } },
+  uppercut: { name: 'Uppercut', desc: 'A rising blast that punches the nearest rival high into the air — the landing does the rest.', rating: 3.4, spec: { r: 34, dmg: 20, kind: 'uppercut', danger: 90 } },
   stripmine: { name: 'Strip Mine', desc: 'A wide wave of sand that strips the surface away and scours every tank standing on it.', rating: 3.1, spec: { r: 36, dmg: 20, kind: 'carve', cv: 'strip', danger: 100 } },
   sandblast: { name: 'Sand Blast', desc: 'A high-speed wave of sand that erodes the terrain and scours tanks.', rating: 3, spec: { r: 28, dmg: 16, kind: 'carve', cv: 'sandblast' } },
   backflip: { name: 'Backflip', desc: 'Catches the nearest rival and sends it spinning end-over-end through the air.', rating: 3.3, spec: { r: 28, dmg: 18, kind: 'shove', sh: 'flip' } },
@@ -197,11 +197,11 @@ export const WEAPONS: Record<string, Weapon> = {
 
   // Status & control
   magnablobs: { name: 'Magnablobs', desc: 'Magnetized goo glues the nearest rival in place — it can’t drive next turn.', rating: 3, spec: { r: 26, dmg: 10, kind: 'glue', danger: 60 } },
-  snowcone: { name: 'Magma Mortar', desc: 'Lobs a shell of molten rock that bursts on a solid hit and splashes real lava that runs downhill and pools — linger in it and burn.', rating: 3.3, spec: { r: 32, dmg: 22, kind: 'sauce', danger: 100 } },
+  magmamortar: { name: 'Magma Mortar', desc: 'A salvo of three molten shells that burst where they land and scatter real lava across a wide stretch — linger in it and burn.', rating: 3.3, spec: { r: 20, dmg: 12, kind: 'sauce', danger: 110 }, pellets: 3 },
   dangerrope: { name: 'Danger Rope', desc: 'An electrified rope lassos the nearest rival and drags it toward you.', rating: 3.3, spec: { r: 24, dmg: 16, kind: 'shove', sh: 'rope' } },
 
   // Auto-target energy (easy to aim)
-  turbocannon: { name: 'Turbo Cannon', desc: 'Fast energy bolts that auto-centre on the nearest rival and phase through any hill in the way.', rating: 3.7, spec: { r: 26, dmg: 22, straight: true, homing: true, lock: true, ghost: true, beam: true } },
+  turbocannon: { name: 'Turbo Cannon', desc: 'Three fast energy bolts in quick succession; each auto-centres on the nearest rival and phases through any hill in the way.', rating: 3.7, spec: { r: 20, dmg: 8, straight: true, homing: true, lock: true, ghost: true, beam: true }, repeat: 3, gap: 0.14, jitter: 0 },
   neutron: { name: 'Neutron Beam', desc: 'An unstoppable beam that locks a rival and pierces every tank and hill between.', rating: 3.9, spec: { r: 24, dmg: 30, straight: true, ghost: true, homing: true, lock: true, beam: true } },
   howitzer: { name: 'Howitzer', desc: 'A cannon-launched guided shell with pinpoint accuracy that digs in before it blows.', rating: 3.6, spec: { r: 40, dmg: 26, homing: true, lock: true, pierce: true, beam: true } },
   displacer: { name: 'Displacer Beam', desc: 'A wide beam that phases through dirt but shoves every tank it touches back.', rating: 3.2, spec: { r: 24, dmg: 10, straight: true, bore: 100000, boreR: 5, kind: 'shove', sh: 'push', beam: true } },
@@ -231,6 +231,10 @@ export const WEAPONS: Record<string, Weapon> = {
 };
 
 export const WEAPON_IDS = Object.keys(WEAPONS);
+
+/** Weapon ids that were renamed to match their names. A saved match may still hold the old ones;
+ *  restore() maps them through this table. */
+export const ID_ALIASES: { [old: string]: string } = { concrete: 'haymaker', spikepit: 'uppercut', snowcone: 'magmamortar' };
 export const KINDS = WEAPON_IDS.length;
 export const MYSTERY_POOL = WEAPON_IDS.filter((id) => id !== 'encore' && id !== 'mystery');
 

@@ -119,3 +119,68 @@ describe('snapshot safety', () => {
     }
   });
 });
+
+describe('turn timer', () => {
+  const human = (timer?: number) => start(cfg({ tracer: 'off', timer, players: [{ type: 'human' }, { type: 'ace' }] }));
+
+  it('with no timer set, a human turn waits indefinitely', () => {
+    const { eng, clock } = human();
+    expect(eng.S.turnT).toBe(-1);
+    stepFrames(eng, clock, 600); // 30 seconds of real time
+    expect(eng.S.phase).toBe('aim');
+    expect(eng.S.turn).toBe(0);
+  });
+
+  it('when the clock runs out, the shot fires as aimed and play moves on', () => {
+    const { eng, clock } = human(15);
+    expect(eng.S.turnT).toBe(15);
+    stepFrames(eng, clock, 280); // 14 real seconds: still the human's aim
+    expect(eng.S.phase).toBe('aim');
+    expect(eng.S.turnT).toBeGreaterThan(0);
+    expect(eng.S.turnT).toBeLessThan(1.5);
+    stepFrames(eng, clock, 40); // past 15 seconds
+    expect(eng.S.stats[0].shots).toBe(1);
+    expect(eng.S.log[0]).toMatchObject({ by: 0 });
+  });
+
+  it('computer turns are never on the clock, and a paused match does not count down', () => {
+    const { eng, clock } = human(15);
+    eng.paused = true;
+    stepFrames(eng, clock, 600);
+    expect(eng.S.turnT).toBe(15);
+    eng.paused = false;
+    expect(start(cfg({ tracer: 'off', timer: 15 })).eng.S.turnT).toBe(-1);
+  });
+});
+
+describe('teams by seat', () => {
+  const sides = (players: MatchConfig['players']): number[] => start(cfg({ teams: 'teams', players })).eng.S.teamOf;
+
+  it('uses the side each seat chose', () => {
+    expect(sides([{ type: 'ace', team: 1 }, { type: 'ace', team: 0 }, { type: 'ace', team: 1 }, { type: 'ace', team: 0 }])).toEqual([1, 0, 1, 0]);
+  });
+
+  it('defaults to left half against right half, and works with an odd count', () => {
+    expect(sides([{ type: 'ace' }, { type: 'ace' }, { type: 'ace' }, { type: 'ace' }])).toEqual([0, 0, 1, 1]);
+    expect(sides([{ type: 'ace' }, { type: 'ace' }, { type: 'ace' }])).toEqual([0, 0, 1]);
+  });
+
+  it('falls back to everyone for themselves when a side is empty or there are only two tanks', () => {
+    expect(sides([{ type: 'ace', team: 0 }, { type: 'ace', team: 0 }, { type: 'ace', team: 0 }])).toEqual([0, 1, 2]);
+    expect(sides([{ type: 'ace', team: 0 }, { type: 'ace', team: 1 }])).toEqual([0, 1]);
+  });
+});
+
+describe('renamed weapon ids in an old save', () => {
+  it('restores a match saved with the old ids, under the new ones', () => {
+    const { eng, clock } = start(cfg({ tracer: 'off' }));
+    stepFrames(eng, clock, 50);
+    const snap = JSON.parse(JSON.stringify(eng.stable)) as { tanks: { weapons: string[] }[]; lastId: string | null } & Record<string, unknown>;
+    snap.tanks[0].weapons = ['concrete', 'spikepit', 'snowcone', 'shell'];
+    snap.lastId = 'snowcone';
+    const again = new Engine(silentUI, silentAudio, new FakeClock());
+    again.restore(snap);
+    expect(again.S.tanks[0].weapons).toEqual(['haymaker', 'uppercut', 'magmamortar', 'shell']);
+    expect(again.S.lastId).toBe('magmamortar');
+  });
+});

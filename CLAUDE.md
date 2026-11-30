@@ -48,18 +48,22 @@ src/
              the engine's `S` / `G` fields.
   render/    imperative canvas: terrain.ts (shade cache), sprites.ts (+ weapon-icon DSL), draw.ts;
              glow.ts (optional WebGL bloom laid over the field)
-  audio/     WebAudio sfx (implements AudioBridge)
+  audio/     WebAudio sfx (implements AudioBridge); music.ts (optional generative music bed)
   game/      controller.ts (owns engine + renderer + rAF loop + input + settings + resume),
-             store.ts (useSyncExternalStore), record.ts (lifetime record + share text, pure)
-  ui/        React shell: App, Hud (score bar + dock), Menu, Draft, Picker, GameOver, Crash, Help;
+             store.ts (useSyncExternalStore), record.ts (lifetime record, weapon tallies, series,
+             map codes, share text; pure), gamepad.ts (standard-layout pad → controller actions)
+  ui/        React shell: App, Hud (score bar + dock), Menu, Draft, Picker, GameOver, Crash, Help,
+             Pause (pause sheet during a match, Settings from setup), Codex (weapons + record);
              useDialog (focus-in + Tab trap for every overlay)
 tests/
   unit/      Vitest — data, rng, grid, sim, impact (per-weapon), match, mechanics, resume,
              ai (solver fidelity, match tallies, beams always land), tracer-hiccup-snapshot
-             (options, AI awareness, snapshot validation), record (lifetime record, winner flags,
-             tank names)
+             (options, AI awareness, snapshot validation, turn timer, teams, id migration), record
+             (lifetime record, winner flags, names, map codes, series), mapgen (terrain invariants
+             across every biome/size/seat count), gamepad
   e2e/       Playwright — match matrix, playground, human, resume, perf (FAST time-warp shim),
-             ui (dialogs, draft, leave-match, crash recovery, how-to-play, share + record, glow),
+             ui (dialogs, draft, pause/leave, crash recovery, how-to-play, share + record, glow,
+             codex, series + map code, teams + timer),
              offline (service worker)
   visual/    visual-diff.mjs — screenshots this build vs legacy/index.html; reporting tool
   helpers/   headless match harness (FakeClock + runMatch)
@@ -82,6 +86,20 @@ tests/
   plus the optional per-tank `stats` tallies shown on the final screen).
   `controller.ts` mirrors it to `localStorage` (menu "Resume last match") and also honors the
   `window.claude.hot` host bridge on boot.
+- **Two RNGs:** gameplay draws from `rng`; purely cosmetic extras (the blast debris in
+  `S.embers`) draw from `fx` and live in their own list, because several gameplay loops stop
+  drawing once `S.parts` is full. Never put cosmetic particles in `S.parts` or draw them from `rng`.
+- **Every tank starts dry:** `mapgen.dryPads()` raises an islet under any seat that a pond, river
+  or lava lake has spread over, the caldera moves seats off its crater, and Islands always get a
+  sea. `tests/unit/mapgen.test.ts` sweeps biome × size × seat count × seed for these.
+- **Weapon ids were renamed** (`concrete`→`haymaker`, `spikepit`→`uppercut`, `snowcone`→
+  `magmamortar`). `ID_ALIASES` in `data/weapons.ts` maps old ids when a save is restored; add to
+  it whenever an id changes, and keep the icon tables (`render/sprites.ts`, `weapon-icons.ts`) in step.
+- **Map codes:** the controller always picks the seed (`seedFromCode` of a typed or random code) and
+  stores the code in `cfg.code`, so a result can be shared and replayed. Game N of a series uses
+  `CODE-N`.
+- **Field proportions:** `controller.resize()` sizes the canvas in px to fit the stage at W:H. Don't
+  go back to `width:100%` + CSS max-height: that squashed the picture on short windows.
 - **Lock-on beams must connect:** a zero-gravity guided beam (Turbo Cannon, Neutron Beam) that
   misses its first pass used to orbit its target forever. `steer()` now tightens such a beam's turn
   once it has flown longer than any direct shot (`BEAM_DIRECT`), until its first hit; `stepProj`

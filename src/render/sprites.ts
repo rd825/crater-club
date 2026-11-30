@@ -176,12 +176,12 @@ export function getIcons(): Record<string, string> {
     icicles: (i) => i.col(B).poly(5, 5, 8, 13, 3, 11).poly(12, 4, 14, 13, 10, 12).poly(19, 5, 21, 11, 16, 13).col(R).ball(12, 20, 1.8),
     // Terrain build
     rampart: (i) => i.ln(2, 21, 22, 21).col(A).box(7, 11, 10, 10).col(K).w(1).ln(7, 16, 17, 16).ln(12, 11, 12, 16).col(C).w(1.7).box(9, 6, 6, 4),
-    concrete: (i) => i.col(A).box(7, 11, 10, 10).col(C).q(12, 3, 7, 8, 7, 11).dash(1).ln(12, 3, 12, 10).dash(0),
+    haymaker: (i) => i.col(A).box(7, 11, 10, 10).col(C).q(12, 3, 7, 8, 7, 11).dash(1).ln(12, 3, 12, 10).dash(0),
     sandstone: (i) => i.ln(2, 21, 22, 21).col(A).dome(12, 21, 9).col(K).w(1).arc(12, 21, 6, PI, 0),
     grenadetowers: (i) => i.col(A).box(5, 9, 5, 12).box(14, 9, 5, 12).col(C).ball(12, 5, 2.4).ln(12, 5, 14, 2),
     // Terrain carve
     matterblaster: (i) => i.col(B).burst(12, 12, 10.5, 5, 8).ball(12, 12, 3).col(C).ball(11, 11, 1.1).col(A).ring(12, 12, 10.5),
-    spikepit: (i) => i.ln(2, 9, 7, 9, 9, 20, 15, 20, 17, 9, 22, 9).col(R).ln(9, 20, 10, 14).ln(12, 20, 12, 13).ln(15, 20, 14, 14),
+    uppercut: (i) => i.ln(2, 9, 7, 9, 9, 20, 15, 20, 17, 9, 22, 9).col(R).ln(9, 20, 10, 14).ln(12, 20, 12, 13).ln(15, 20, 14, 14),
     stripmine: (i) => i.col(A).ln(2, 8, 22, 8).dash(1).ln(2, 12, 22, 12).ln(2, 16, 22, 16).dash(0).col(C).poly(9, 20, 15, 20, 12, 23),
     sandblast: (i) => i.ln(2, 21, 22, 21).col(A).ball(5, 17, 1.6).ball(9, 14, 1.6).ball(13, 11, 1.6).ball(17, 9, 1.6).ball(8, 18, 1.4).ball(12, 15, 1.4).ball(16, 12, 1.4),
     backflip: (i) => i.dash(1).arc(12, 17, 9, PI, TAU).dash(0).col(A).box(3, 15, 6, 4).box(15, 6, 6, 4).poly(21, 5, 24, 8, 20, 10),
@@ -195,7 +195,7 @@ export function getIcons(): Record<string, string> {
     purge: (i) => i.col(B).arc(10, 11, 7, -2.4, -0.3).ln(10, 4, 10, 18).col(R).drop(17, 15, 4).ball(17, 16, 1.3),
     // Status & control
     magnablobs: (i) => i.col(R).w(2.3).arc(12, 12, 7, PI, TAU).w(1.5).ln(5, 12, 5, 6).ln(19, 12, 19, 6).col(C).box(3.5, 4, 3, 3).box(17.5, 4, 3, 3).col(B).ball(12, 19, 2.3),
-    snowcone: (i) => i.col(B).poly(12, 4, 19, 20, 5, 20).col(C).ball(12, 16, 2.1).col(B).ln(8, 12, 16, 12).ln(10, 16, 14, 16),
+    magmamortar: (i) => i.col(B).poly(12, 4, 19, 20, 5, 20).col(C).ball(12, 16, 2.1).col(B).ln(8, 12, 16, 12).ln(10, 16, 14, 16),
     dangerrope: (i) => i.col(A).ring(8, 9, 5).col(B).q(10, 13, 16, 16, 20, 20).col(R).burst(8, 9, 0, 2, 4),
     // Auto-target energy
     turbocannon: (i) => i.w(2.2).ln(3, 12, 13, 12).dash(1).ln(2, 8, 8, 8).ln(2, 16, 8, 16).dash(0).poly(13, 8, 20, 12, 13, 16).col(R).ring(20, 12, 2.5),

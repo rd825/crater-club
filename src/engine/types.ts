@@ -35,7 +35,7 @@ export interface Bit {
 
 export interface MatchConfig {
   /** `name` overrides the seat's default name (Mint, Rose, …) when set. */
-  players: { type: PlayerType; name?: string }[];
+  players: { type: PlayerType; name?: string; team?: 0 | 1 }[];
   mode: 'volleys' | 'health';
   volleys: number;
   health: number;
@@ -48,6 +48,10 @@ export interface MatchConfig {
   weather: string;
   /** 'off' skips the opening no-damage ranging round. */
   tracer?: 'on' | 'off';
+  /** Seconds a human gets per turn before the shot fires as aimed (0 / absent = no limit). */
+  timer?: number;
+  /** The map code the seed was derived from, carried so results and saves can show it. */
+  code?: string;
   sandbox?: boolean;
   seed?: number;
 }
@@ -236,6 +240,11 @@ export interface Mark {
   y: number;
   lab: number;
 }
+export interface ShotLog {
+  by: number;
+  id: string;
+  dmg: number;
+}
 /** One tank's running match tallies, shown on the final screen and carried in the resume snapshot. */
 export interface TankStats {
   /** Real (non-tracer) shots fired with a weapon that launches something. */
@@ -287,6 +296,14 @@ export interface Game {
   shotDmg: number;
   /** Per-tank match tallies for the final screen (indexed by tank id). */
   stats: TankStats[];
+  /** Every real shot fired this match, in order: who, which weapon, damage it did to rivals. */
+  log: ShotLog[];
+  /** The last `log` entry belongs to the turn in progress (its damage is filled in at end of turn). */
+  logOpen: boolean;
+  /** Seconds left on the current human turn's clock, or -1 when no clock is running. */
+  turnT: number;
+  /** Extra blast debris. Purely cosmetic and driven by its own RNG, so it can't disturb gameplay. */
+  embers: Part[];
   cfg: MatchConfig;
   env: Env;
   pal: Biome;
@@ -365,5 +382,9 @@ export interface GameOverResult {
   color: string;
   /** One row per tank, best first. `won` marks the winning tank or team (nobody, on a draw);
    *  `dealt` is the damage it did to rivals over the match. */
-  rows: { name: string; color: string; isAI: boolean; sub: string; score: string | number; stats: TankStats; won: boolean; dealt: number }[];
+  rows: { id: number; name: string; color: string; isAI: boolean; sub: string; score: string | number; stats: TankStats; won: boolean; dealt: number }[];
+  /** Every real shot of the match (see Game.log). */
+  log: ShotLog[];
+  /** The match's map code, when it was started with one. */
+  code?: string;
 }

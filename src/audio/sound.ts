@@ -23,6 +23,10 @@ export class WebAudio implements AudioBridge {
   onState: () => void = () => {};
 
   get soundOn(): boolean { return this.volume !== 'off'; }
+  /** For the music module (audio/music.ts): the live context once it is running, and the master
+   *  gain to play into so the player's volume applies. */
+  context(): AudioContext | null { return this.ac && this.ac.state === 'running' ? this.ac : null; }
+  output(): AudioNode | null { return this.out; }
 
   /** Create/resume the audio context. Call on every click and key press. */
   wake(): void {
