@@ -26,6 +26,7 @@ npm run typecheck    # tsc --noEmit (strict)
 npm run lint         # ESLint (typescript-eslint + react-hooks)
 npm run test         # Vitest: pure-engine unit + integration tests
 npm run test:coverage  # the same, with a v8 coverage report for src/engine + src/data
+npm run balance      # ~20 min: measures every weapon in headless rounds → tests/balance/out/weapon-balance.md
 npm run test:e2e     # Playwright: match matrix, playground, human input, resume, perf probe
 ```
 
