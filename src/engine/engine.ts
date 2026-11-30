@@ -43,6 +43,9 @@ const BEAM_DIRECT = 1.2;
 /** Seconds any other shot may stay airborne. Far beyond a real flight (a parachute bomb opened at
  *  the top of the sky drifts down in under 30s); it only ends a shot that would never land. */
 const SHOT_LIFE = 40;
+/** How far past its blast radius Danger Rope and Magnablobs still catch a rival (px, to the tank's
+ *  centre): about a tank's half-width, so the blast has to touch the tank. */
+const SNARE_REACH = 14;
 const newStats = (): TankStats => ({ shots: 0, hits: 0, best: 0, kills: 0, taken: 0, cur: 0 });
 
 export class Engine {
@@ -646,7 +649,34 @@ export class Engine {
   // ---- firing & projectiles (src/c_play.js:134-202) ----
   private launch(t: Tank, ang: number, pw: number, spec: WeaponSpec, id?: string): Projectile {
     const a = (ang * Math.PI) / 180, sp = spec.straight ? 900 : pw * this.S.vel;
-    return Object.assign({ x: t.x + Math.cos(a) * 18, y: t.y - 12 - Math.sin(a) * 18, vx: Math.cos(a) * sp, vy: -Math.sin(a) * sp, owner: t.id, age: 0, startX: t.x, trail: [] as number[], wid: id }, spec) as Projectile;
+    const p = Object.assign({ x: t.x + Math.cos(a) * 18, y: t.y - 12 - Math.sin(a) * 18, vx: Math.cos(a) * sp, vy: -Math.sin(a) * sp, owner: t.id, age: 0, startX: t.x, trail: [] as number[], wid: id }, spec) as Projectile;
+    if (spec.homing) p.tgt = this.aimedRival(p)?.id;
+    return p;
+  }
+
+  /** Which rival a guided round was fired AT: the one its flight would pass closest to if it had no
+   *  guidance at all. Guidance then pulls the round toward that rival for the whole flight, rather
+   *  than toward whoever happens to be nearest at each instant — so a shot lobbed over a near tank at
+   *  a far one is not dragged down onto the near one. Called from launch(), so the AI's solver
+   *  (simShot) flies its imagined shots at the same target the real one will pick. No RNG. */
+  private aimedRival(q: Projectile): Tank | null {
+    const S = this.S, W = this.W, rivals = S.live.filter((k) => !this.sameTeam(k.id, q.owner));
+    if (rivals.length < 2) return rivals[0] || null;
+    // The unguided flight in closed form (fly(): gravity and wind are constant accelerations; a
+    // `straight` round feels neither), sampled every 1/30 s, up to where it would come down.
+    const DT = 1 / 30, ax = q.straight ? 0 : S.wind, ay = q.straight ? 0 : S.g;
+    let x = q.x, y = q.y, vx = q.vx, vy = q.vy, best: Tank | null = null, bd = 1e18;
+    for (let i = 0; i < 360; i++) {
+      const nx = x + vx * DT + 0.5 * ax * DT * DT, ny = y + vy * DT + 0.5 * ay * DT * DT, sx = nx - x, sy = ny - y, len2 = sx * sx + sy * sy || 1;
+      for (const k of rivals) {
+        const u = clamp(((k.x - x) * sx + (k.y - 7 - y) * sy) / len2, 0, 1), dx = k.x - (x + sx * u), dy = k.y - 7 - (y + sy * u), d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = k; }
+      }
+      x = nx; y = ny; vx += ax * DT; vy += ay * DT;
+      if (x < -150 || x > W + 150 || y > H + 50 || y < -1500) break;
+      if (!q.ghost && i > 1 && y >= 0 && this.solidAt(clamp(x, 0, W - 1), y)) break;
+    }
+    return best;
   }
   private spawn(p: Projectile, primary?: boolean): Projectile { p.primary = !!primary; if (!p.trail) p.trail = []; this.S.projs.push(p); return p; }
   private after(delay: number, fn: () => void): void { this.S.events.push({ t: this.S.time + delay, fn }); }
@@ -725,7 +755,7 @@ export class Engine {
     // Spin reflects the actual flight: faster as the shot speeds up (gravity), in the travel
     // direction, reversing whenever the horizontal velocity flips (a bounce).
     p.rot = (p.rot || 0) + Math.sign(p.vx || 1) * Math.hypot(p.vx, p.vy) * DT / 50;
-    if (spec.walls) { if (p.x < 0 && p.vx < 0) { p.x = -p.x; p.vx *= -0.9; } else if (p.x > this.W && p.vx > 0) { p.x = 2 * this.W - p.x; p.vx *= -0.9; } if (p.y < 0 && p.vy < 0) { p.y = -p.y; p.vy *= -0.9; } } // bounce off side walls AND the ceiling
+    if (spec.walls) { const e = spec.laser ? -1 : -0.9; if (p.x < 0 && p.vx < 0) { p.x = -p.x; p.vx *= e; } else if (p.x > this.W && p.vx > 0) { p.x = 2 * this.W - p.x; p.vx *= e; } if (p.y < 0 && p.vy < 0) { p.y = -p.y; p.vy *= e; } } // bounce off side walls AND the ceiling (a laser loses nothing)
     if (spec.warp) { if (p.x < 0 || p.x > this.W) { p.x = (p.x + this.W) % this.W; if (p.trail) p.trail.length = 0; } } // Warp Missiles: wrap the screen edges
   }
 
@@ -751,10 +781,15 @@ export class Engine {
     return l < 0.01 ? [0, -1] : [nx / l, ny / l];
   }
 
-  /** Homing: turn a guided round's velocity toward the nearest rival, preserving its speed. Shared by
-   *  the live projectile step and the AI's shot solver, so the AI aims with the real guidance. */
+  /** Homing: turn a guided round's velocity toward its target, preserving its speed. The target is
+   *  the rival the shot was aimed at (`tgt`, chosen at launch by aimedRival); only once that tank is
+   *  out, or a ghost beam has already gone through it, does the round fall back to the nearest
+   *  rival. Shared by the live projectile step and the AI's shot solver, so the AI aims with the
+   *  real guidance. */
   private steer(p: Projectile): void {
-    const DT = 1 / 120, k = this.nearestRival(p.owner, p.x);
+    const DT = 1 / 120;
+    let k: Tank | null = p.tgt != null ? this.S.tanks[p.tgt] : null;
+    if (!k || k.dead || (p.ghost && p.hitIds?.includes(k.id))) k = this.nearestRival(p.owner, p.x);
     // Don't chase a tank this ghost round has already pierced (or it would orbit it forever).
     if (!k || (p.ghost && p.hitIds && p.hitIds.includes(k.id))) return;
     // Two tiers (see weapons.ts `lock`). LOCK-ON beams (turbo cannon, neutron, howitzer, upheaval)
@@ -788,6 +823,9 @@ export class Engine {
     if (p.hops != null && !p.skip && !p.bounce) {
       const k = this.nearestRival(p.owner, p.x), dx = k ? k.x - p.x : 0;
       p.vx = clamp(dx * 0.6, -80, 80); p.vy = -0.83 * this.S.g;
+    } else if (p.laser) {
+      // A laser is a true mirror bounce: angle out = angle in, nothing lost, no hop.
+      if (dot < 0) { p.vx -= 2 * dot * n[0]; p.vy -= 2 * dot * n[1]; }
     } else {
       const e = p.skip != null ? 0.74 : 0.62;
       if (dot < 0) { p.vx -= 2 * dot * n[0]; p.vy -= 2 * dot * n[1]; }
@@ -813,12 +851,18 @@ export class Engine {
     // after BEAM_LIFE. Anything else still airborne after SHOT_LIFE fizzles too. (`age` can't be
     // the clock here: a bounce resets it.)
     p.flown = (p.flown || 0) + DT;
-    if (p.flown > (p.homing && p.straight ? BEAM_LIFE : SHOT_LIFE)) { p.dead = true; S.booms.push({ x: p.x, y: p.y, r: 16, t: 0, c: this.colorOf(p.owner), soft: true }); this.audio.pop(); return; }
+    if (p.flown > (p.straight && (p.homing || p.laser) ? BEAM_LIFE : SHOT_LIFE)) { p.dead = true; S.booms.push({ x: p.x, y: p.y, r: 16, t: 0, c: this.colorOf(p.owner), soft: true }); this.audio.pop(); return; }
     const pvy = p.vy;
     if (p.homing) this.steer(p);
+    if (p.laser && p.bx == null) { p.bx = p.x; p.by = p.y; }
     this.fly(p, p, S.wind, S.g);
+    // A Bombardment missile cruises in from its corner, then tips over and dives straight down the
+    // moment it is above its target, so it lands on that spot however deep the crater there now is.
+    if (p.diveX != null && (p.vx >= 0 ? p.x >= p.diveX : p.x <= p.diveX)) { p.x = p.diveX; p.vy = Math.max(420, Math.hypot(p.vx, p.vy)); p.vx = 0; p.diveX = undefined; }
+    // A laser draws its whole zig-zag: each stretch since the last vertex, in a bolt that lingers.
+    if (p.laser) { if (S.tickN % 3 === 0) this.laserLeg(p); }
     // Energy/beam weapons trace a bright bolt along their path so they read as a beam, not a shell.
-    if (p.beam && S.tickN % 2 === 0) S.bolts.push({ pts: [p.x - p.vx / 40, p.y - p.vy / 40, p.x, p.y], t: 0, c: p.ghost ? '#cfeaff' : '#ffe39a', straight: true });
+    else if (p.beam && S.tickN % 2 === 0) S.bolts.push({ pts: [p.x - p.vx / 40, p.y - p.vy / 40, p.x, p.y], t: 0, c: p.ghost ? '#cfeaff' : '#ffe39a', straight: true });
     if (p.primary && S.tickN % 4 === 0) S.curTrace.push(p.x, p.y);
     if (p.split && pvy < 0 && p.vy >= 0) {
       p.dead = true; S.booms.push({ x: p.x, y: p.y, r: 20, t: 0, c: this.colorOf(p.owner), soft: true });
@@ -851,6 +895,13 @@ export class Engine {
       return;
     }
     if (hit) this.impact(p, hit);
+  }
+
+  /** Draw a laser's path from its last vertex to where it is now (cosmetic; live shots only). */
+  private laserLeg(p: Projectile): void {
+    if (p.bx == null || p.by == null) return;
+    this.S.bolts.push({ pts: [p.bx, p.by, p.x, p.y], t: 0, c: '#ff5f8f', straight: true, slow: true });
+    p.bx = p.x; p.by = p.y;
   }
 
   /** One tick of a roller's ground travel. Returns where it goes off (with the tank it ran into, if
@@ -938,13 +989,16 @@ export class Engine {
     }
     if (!tank) {
       if ((p.skip || 0) > 0 || ((p.bounce || 0) > 0 && !wet) || ((p.hops || 0) > 0 && !wet)) {
+        // A laser covers 7px a tick, so back it out to the surface it struck before reading the
+        // surface normal there: the reflection is only as true as that normal.
+        if (p.laser && !wet) { const sp = Math.hypot(p.vx, p.vy) || 1; for (let i = 0; i < 10 && this.solidAt(p.x, p.y); i++) { p.x -= p.vx / sp; p.y -= p.vy / sp; } this.laserLeg(p); this.audio.zap(); }
         const n = wet ? [0, -1] : this.normalAt(p.x, p.y), dot = p.vx * n[0] + p.vy * n[1];
         if ((p.bounce || 0) > 0) { this.explode(x, y, p.r, p.dmg, o); p.bounce = (p.bounce || 0) - 1; p.r += p.grow || 0; p.dmg += 2; }
         else if ((p.hops || 0) > 0) { this.explode(x, y, 18, 6, o); p.hops = (p.hops || 0) - 1; }
         else { p.skip = (p.skip || 0) - 1; if (wet) this.debris(x, y, 12, WATERC); else this.carve(x, y, 16, 0.5); this.audio.pop(); }
         if (p.battery) { this.bolt(x, y - 70, x, y, '#bfe8ff'); this.explode(x, y, 18, 7, o, true); this.audio.zap(); } // Battery: lightning at each hop
         if (p.zap) { const zk = this.nearestRival(o, x); if (zk) { this.bolt(x, y, zk.x, zk.y - 7, '#bfe8ff'); this.hurt(zk, 6, o); } this.audio.zap(); } // Zap Stix / Sparkatron / Rebound
-        this.rebound(p, n, dot); return;
+        this.rebound(p, n, dot); if (p.laser) { p.bx = p.x; p.by = p.y; } return;
       }
       if (!wet) {
         if (p.roll) { this.startRoll(p); return; }
@@ -961,6 +1015,7 @@ export class Engine {
       return;
     }
     p.dead = true;
+    if (p.laser) this.laserLeg(p);
     // Coin Toss: it flips on impact — landing golden triples the hit, otherwise an honest shot.
     if (p.coin && this.rnd() < 0.5) { p.dmg *= 3; S.floats.push({ x, y: y - 24, t: 0, text: 'Jackpot!', c: '#ffc56b' }); }
     const boom = () => this.explode(x, y, p.r, p.dmg, o, p.ghost);
@@ -1139,7 +1194,11 @@ export class Engine {
           for (const k of S.live) { const dd = Math.hypot(k.x - x, k.y - 7 - y); if (dd < p.r + 44 && !this.isBuried(k)) { k.moveDir = k.x >= x ? 1 : -1; k.moveLeft = Math.max(k.moveLeft, 28 + 42 * (1 - dd / (p.r + 44))); k.vy = Math.min(k.vy, -80); S.traces[k.id] = null; } }
           boom(); for (const k of S.tanks) k.rangeN = 0; break;
         }
-        const me = S.tanks[o], kk = tank && !this.sameTeam(tank.id, o) ? tank : this.nearestRival(o, x);
+        const me = S.tanks[o];
+        let kk = tank && !this.sameTeam(tank.id, o) ? tank : this.nearestRival(o, x);
+        // Danger Rope only catches a rival its blast actually reaches. (It used to lasso the nearest
+        // rival from anywhere on the map, however wide the miss.)
+        if (p.sh === 'rope' && kk && Math.hypot(kk.x - x, kk.y - 7 - y) > p.r + SNARE_REACH) kk = null;
         if (p.sh === 'sinker') {
           if (kk && !this.sameTeam(kk.id, o)) { this.hurt(kk, p.dmg, o); this.fillCells(kk.x - 11, kk.y - 34, kk.x + 11, kk.y - 2, DIRT, (c) => c === AIR || c === LOOSE); grid.touch(this.G, ((kk.x - 12) / CELL) | 0, ((kk.y - 36) / CELL) | 0, ((kk.x + 12) / CELL) | 0, ((kk.y) / CELL) | 0); this.floatText(kk, 'sunk!', '#d8c08a'); }
           S.booms.push({ x, y, r: p.r, t: 0, c: this.colorOf(o) }); this.audio.thud(); for (const k of S.tanks) k.rangeN = 0; break;
@@ -1227,15 +1286,23 @@ export class Engine {
         break;
       case 'glue': {
         boom();
+        // Like the rope, the goo only sticks to a rival the blast reaches, not the nearest one anywhere.
         const kk = tank && !this.sameTeam(tank.id, o) ? tank : this.nearestRival(o, x);
-        if (kk && !this.sameTeam(kk.id, o)) { kk.rooted = 1; kk.moveLeft = 0; this.floatText(kk, 'stuck!', '#9fd4f0'); S.booms.push({ x: kk.x, y: kk.y - 8, r: 20, t: 0, c: '#9fd4f0', soft: true }); for (let i = 0; i < 16 && S.parts.length < 470; i++) S.parts.push(this.allocPart(kk.x + this.rand(-11, 11), kk.y - this.rand(0, 14), this.rand(-24, 24), -this.rand(10, 50), this.rand(0.4, 0.9), '#7fd0ff', this.rand(2, 3.4), false)); }
+        if (kk && !this.sameTeam(kk.id, o) && Math.hypot(kk.x - x, kk.y - 7 - y) <= p.r + SNARE_REACH) { kk.rooted = 1; kk.moveLeft = 0; this.floatText(kk, 'stuck!', '#9fd4f0'); S.booms.push({ x: kk.x, y: kk.y - 8, r: 20, t: 0, c: '#9fd4f0', soft: true }); for (let i = 0; i < 16 && S.parts.length < 470; i++) S.parts.push(this.allocPart(kk.x + this.rand(-11, 11), kk.y - this.rand(0, 14), this.rand(-24, 24), -this.rand(10, 50), this.rand(0.4, 0.9), '#7fd0ff', this.rand(2, 3.4), false)); }
         break;
       }
       case 'bombard':
         boom();
-        // The opening missile strikes the surface; every one after it lands within a blast radius of
-        // that strike and bores down through the earth to dig out dug-in rivals.
-        for (let i = 0; i < 6; i++) this.after(0.2 + i * 0.12, () => { const from = this.pickOne([0, W]), tx = clamp(x + this.rand(-30, 30), 6, W - 6), ty = this.surfaceY(tx); this.spawn({ x: from, y: -20, vx: (tx - from) / 1.4, vy: Math.max(130, (ty + 20) / 1.4), owner: o, age: 1, r: p.r, dmg: p.dmg, bore: i ? 130 : 0, boreR: 5 }); });
+        // The opening shell marks the spot; six cruise missiles then come down ON it (within a few
+        // px), each blast deepening the same crater, which is how the volley digs out a dug-in
+        // rival. Each launch is solved, gravity and wind included, for a flight that arrives over the
+        // strike after `ft` seconds; there the missile dives straight down (see stepProj). The old
+        // version flew a straight-line guess that fell short, and a missile that met the ground at a
+        // slant then bored on sideways for 130px, so the volley scattered.
+        for (let i = 0; i < 6; i++) this.after(0.2 + i * 0.12, () => {
+          const from = this.pickOne([0, W]), tx = clamp(x + this.rand(-8, 8), 6, W - 6), ty = Math.max(0, this.surfaceY(tx) - 170), ft = 1.25;
+          this.spawn({ x: from, y: -20, vx: (tx - from) / ft - 0.5 * S.wind * ft, vy: (ty + 20) / ft - 0.5 * S.g * ft, owner: o, age: 1, r: p.r, dmg: p.dmg, diveX: tx });
+        });
         break;
       default:
         boom();
@@ -1454,7 +1521,7 @@ export class Engine {
     const runner = spec.kind === 'mole' || spec.kind === 'saw' || spec.kind === 'worm';
     let bore = spec.bore || 0;
     // (A guided beam burns out after BEAM_LIFE — see stepProj — so don't imagine it flying longer.)
-    for (let i = 0, n = spec.homing && spec.straight ? BEAM_LIFE * 120 : 2400; i < n; i++) {
+    for (let i = 0, n = spec.straight && (spec.homing || spec.laser) ? BEAM_LIFE * 120 : 2400; i < n; i++) {
       q.age += DT; q.flown = (q.flown || 0) + DT; // `flown` drives a beam's late-flight guidance in steer()
       if (q.rolling) { const end = this.rollMove(q); if (!end) continue; return end.dud ? null : end; }
       if (spec.homing) this.steer(q);
@@ -1766,7 +1833,7 @@ export class Engine {
       if (t.dead ? this.rnd() < dt * 2.5 : S.health && t.hp < S.cfg.health * 0.35 && this.rnd() < dt * 5) this.smokePuff(t.x + this.rand(-4, 4), t.y - 14, this.rand(5, 9), true);
     }
     { const a = S.booms; let w = 0; for (let i = 0; i < a.length; i++) { const b = a[i]; b.t += dt * 2.3; if (b.t < 1) a[w++] = b; } a.length = w; }
-    { const a = S.bolts; let w = 0; for (let i = 0; i < a.length; i++) { const b = a[i]; b.t += dt * 3.2; if (b.t < 1) a[w++] = b; } a.length = w; }
+    { const a = S.bolts; let w = 0; for (let i = 0; i < a.length; i++) { const b = a[i]; b.t += dt * (b.slow ? 1.3 : 3.2); if (b.t < 1) a[w++] = b; } a.length = w; }
     { const a = S.floats; let w = 0; for (let i = 0; i < a.length; i++) { const f = a[i]; f.t += dt; f.y -= 26 * dt; if (f.t < 1.5) a[w++] = f; } a.length = w; }
     if (S.banner) { S.banner.t += dt; if (S.banner.t > 1.9) S.banner = null; }
     S.shake *= Math.pow(0.004, dt); S.flash *= Math.pow(0.004, dt);

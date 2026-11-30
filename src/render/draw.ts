@@ -8,7 +8,7 @@ import { WEATHER } from '../data/weather.ts';
 import { WEAPONS } from '../data/weapons.ts';
 import { makeCache, buildTables, shade, retop, type TerrainCache } from './terrain.ts';
 import { getSprites, STARS, RIDGE } from './sprites.ts';
-import { weaponChip, iconFlight, preloadWeaponArt } from './weapon-art.ts';
+import { weaponChip, iconFlight, preloadWeaponArt, ballShade } from './weapon-art.ts';
 import type { Engine } from '../engine/engine.ts';
 import type { Tank } from '../engine/types.ts';
 
@@ -246,7 +246,7 @@ export class Renderer {
       } else {
         // Everything else flies an icon (see flightIcon in weapon-icons.ts): a rocket for nearly
         // every weapon, a cannonball for the ones that bounce or roll, a swirling disc for black
-        // holes, and their own shape for the saws, the Frog, the Battery and the Phantom.
+        // holes, and their own shape for the saws, the Frog, the Battery (which tumbles) and the Phantom.
         // Hornet seeds (seek), the Tracer and any shot whose icon hasn't decoded yet fall back to
         // the round shot below.
         const chip = p.seek ? null : weaponChip(p.wid, c);
@@ -260,6 +260,9 @@ export class Renderer {
           else if (fo.spin && !reduced) ctx.rotate(p.rot ?? T * 2.4 * Math.sign(p.vx || 1)); // physics-driven spin (rolls/bounces/gravity); constant fallback
           ctx.drawImage(chip, -isz / 2, -isz / 2, isz, isz);
           ctx.restore();
+          // the cannonball's light stays put while its surface rolls underneath
+          const shade = fo.shade ? ballShade() : null;
+          if (shade) ctx.drawImage(shade, p.x - isz / 2, p.y - isz / 2, isz, isz);
         } else {
           ctx.fillStyle = p.seek ? '#2a2206' : '#fff6df'; ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, 6.2832); ctx.fill();
           ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.stroke();

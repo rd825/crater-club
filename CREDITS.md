@@ -9,7 +9,7 @@ reduced volume.
 ## Weapon flight icons
 
 The in-flight projectile silhouettes (see `src/render/weapon-icons.ts`; all but the cannonball,
-which was drawn for this game) are derived from **[game-icons.net](https://game-icons.net/)**, licensed under
+which is painted at runtime for this game) are derived from **[game-icons.net](https://game-icons.net/)**, licensed under
 **[Creative Commons Attribution 3.0 Unported (CC BY 3.0)](https://creativecommons.org/licenses/by/3.0/)**.
 
 Icons made by Lorc, Delapouite and contributors, available on https://game-icons.net/ and
