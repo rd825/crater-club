@@ -297,15 +297,17 @@ describe('reworked weapons & terraform', () => {
     expect(Math.abs(foe.x - x0)).toBeGreaterThan(15); // displaced across the terrain
   });
 
-  it('Earthquake sets every tank sliding', () => {
+  // Earthquake is a local heave: tanks near the impact are thrown straight up and take the fall.
+  it('Earthquake heaves a nearby tank into the air', () => {
     const { eng } = arena(111);
     const foe = eng.S.tanks.find((t) => t.id !== eng.cur().id)!;
-    const x0 = foe.x;
+    const y0 = foe.y;
     eng.loadAndAim('quake', foe);
     eng.fire();
-    let moved = false;
-    for (let i = 0; i < 500 && eng.S.phase === 'flight'; i++) { eng.advance(0.05); if (foe.moveLeft > 0 || Math.abs(foe.x - x0) > 6) moved = true; }
-    expect(moved).toBe(true);
+    let peak = 0;
+    for (let i = 0; i < 500 && eng.S.phase === 'flight'; i++) { eng.advance(0.05); peak = Math.max(peak, y0 - foe.y); }
+    expect(peak).toBeGreaterThan(30); // well clear of the ground, not a wobble
+    expect(eng.S.taken[foe.id] || 0).toBeGreaterThan(0);
   });
 
   it('Neutron Beam pierces cover to hit a rival on the far side', () => {

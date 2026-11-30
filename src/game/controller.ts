@@ -13,7 +13,9 @@ import { DEFAULT_SETTINGS, validateSettings, type Settings } from '../data/optio
 import { WEAPONS } from '../data/weapons.ts';
 import { clamp } from '../engine/math.ts';
 import { Glow } from '../render/glow.ts';
-import { addMatch, shareText, validateRecord } from './record.ts';
+import { addMatch, addGame, seriesWinners, shareText, validateRecord, seedFromCode, randomCode } from './record.ts';
+import { Music } from '../audio/music.ts';
+import { GamepadInput } from './gamepad.ts';
 
 const SETTINGS_KEY = 'craterclub.settings.v3';
 const SOUND_KEY = 'craterclub.sound';
@@ -29,8 +31,14 @@ export class GameController {
 
   private renderer: Renderer | null = null;
   private glow: Glow | null = null;
-  /** What was showing when How to play was opened, to go back to. */
-  private helpFrom: Store['overlay'] = null;
+  private music: Music;
+  private pad: GamepadInput;
+  /** What was showing when a sheet (How to play, Pause, Codex) was opened, to go back to. */
+  private sheetFrom: Store['overlay'] = null;
+  /** The map code the player typed for this match, or '' when each game rolls a fresh one. */
+  private fixedCode = '';
+  /** Damage the human tanks had taken as of the last frame (drives the hit vibration). */
+  private lastTaken = 0;
   private cv: HTMLCanvasElement | null = null;
   private stage: HTMLElement | null = null;
   private raf = 0;
@@ -71,6 +79,13 @@ export class GameController {
     motion?.addEventListener?.('change', (e) => { this.engine.reduced = e.matches; });
     this.audio.gate = () => !!this.engine.S && !this.engine.S.demo;
     this.audio.onState = () => { this.store.soundState = this.audio.state; this.store.bump(); };
+    this.music = new Music(this.audio);
+    this.pad = new GamepadInput({
+      nudge: (a, p) => this.nudge(a, p), cycle: (d) => this.cycle(d), cycleTool: (d) => this.cycleTool(d), applyTool: () => this.applyTool(),
+      drive: (d) => this.drive(d), pressFire: () => this.pressFire(), unarm: () => this.unarm(),
+      pause: () => { if (this.store.overlay === 'pause') this.closeSheet(); else if (this.store.overlay === null && this.inLiveMatch()) this.openPause(); },
+    });
+    this.applyPrefs();
   }
 
   // ---- settings ----
@@ -84,7 +99,14 @@ export class GameController {
   saveSettings(s: Settings): void {
     this.settings = s;
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch { /* ignore */ }
+    this.applyPrefs();
     this.store.bump();
+  }
+  /** Make the look-and-sound preferences take effect: interface text size and the music bed. */
+  private applyPrefs(): void {
+    document.documentElement.classList.toggle('big-text', this.settings.text === 'large');
+    // (Music follows the Sound volume; with sound off there is nothing to hear, so don't run it.)
+    if (this.settings.music === 'on' && this.audio.soundOn) this.music.start(); else this.music.stop();
   }
 
   // ---- boot / resume ----
@@ -137,24 +159,41 @@ export class GameController {
     this.safely(() => { this.showMenu(); this.startLoop(); });
   }
 
-  // ---- how to play ----
-  /** Open the guide over whatever is showing. Over a live match it pauses play underneath. */
-  openHelp(): void {
-    if (this.store.overlay === 'help') return;
-    this.helpFrom = this.store.overlay;
-    if (this.helpFrom === null && this.inLiveMatch()) { this.engine.unarm(); this.engine.paused = true; }
-    if (!this.store.helpSeen) { this.store.helpSeen = true; try { localStorage.setItem(HELP_KEY, 'seen'); } catch { /* ignore */ } }
-    this.store.overlay = 'help'; this.store.bump();
+  // ---- how to play / pause / codex: sheets that sit over whatever is showing ----
+  /** Open a sheet over the current screen. Over a live match it pauses play underneath. */
+  private openSheet(which: 'help' | 'pause' | 'codex'): void {
+    const cur = this.store.overlay;
+    if (cur === which) return;
+    // Sheets can be opened from one another (Pause → How to play); remember only the real origin.
+    if (cur !== 'help' && cur !== 'pause' && cur !== 'codex') this.sheetFrom = cur;
+    if (this.sheetFrom === null && this.inLiveMatch()) { this.engine.unarm(); this.engine.paused = true; }
+    this.store.overlay = which; this.store.bump();
   }
-  closeHelp(): void {
-    if (this.store.overlay !== 'help') return;
-    if (this.helpFrom === null) this.engine.paused = false;
-    this.store.overlay = this.helpFrom; this.store.bump();
+  /** Close the open sheet and go back to where it was opened from. */
+  closeSheet(): void {
+    const cur = this.store.overlay;
+    if (cur !== 'help' && cur !== 'pause' && cur !== 'codex') return;
+    if (this.sheetFrom === null) this.engine.paused = false;
+    this.store.overlay = this.sheetFrom; this.store.bump();
+  }
+  openHelp(): void {
+    if (!this.store.helpSeen) { this.store.helpSeen = true; try { localStorage.setItem(HELP_KEY, 'seen'); } catch { /* ignore */ } }
+    this.openSheet('help');
+  }
+  closeHelp(): void { this.closeSheet(); }
+  /** The pause sheet during a match; the same sheet serves as Settings from the setup screen. */
+  openPause(): void { this.openSheet('pause'); }
+  openCodex(): void { this.openSheet('codex'); }
+  /** Abandon the match in progress (from the pause sheet) and go to setup. */
+  leaveMatch(): void {
+    this.engine.paused = false; this.sheetFrom = null;
+    this.safely(() => this.showMenu());
   }
 
-  // ---- record & sharing ----
+  // ---- record, series & sharing ----
   private noteResult(r: GameOverResult): void {
-    const next = addMatch(this.store.record, r);
+    if (this.store.series) this.store.series = addGame(this.store.series, r);
+    const next = addMatch(this.store.record, r, Date.now());
     if (next === this.store.record) return;
     this.store.record = next;
     try { localStorage.setItem(RECORD_KEY, JSON.stringify(next)); } catch { /* ignore */ }
@@ -179,6 +218,7 @@ export class GameController {
   /** Step the volume (high → mid → low → off → high) and persist the choice. */
   cycleSound(): void {
     this.audio.cycleVolume();
+    this.applyPrefs();
     try { localStorage.setItem(SOUND_KEY, this.audio.volume); } catch { /* ignore */ }
   }
 
@@ -248,26 +288,42 @@ export class GameController {
 
   startMatch(): void {
     this.audio.wake();
+    this.fixedCode = this.settings.mapCode;
+    const games = +this.settings.series || 1;
+    this.store.series = games > 1 ? { target: (games + 1) / 2, wins: this.settings.players.map(() => 0), game: 1 } : null;
     this.safely(() => { this.engine.newGame(this.buildConfig(), false); this.store.overResult = null; this.startLoop(); });
   }
   startPlayground(): void {
     this.audio.wake();
+    this.store.series = null;
     this.safely(() => { this.engine.newGame(this.engine.playCfg(this.settings), false); this.startLoop(); });
   }
   newMap(): void {
     if (this.engine.S && this.engine.S.sandbox) this.safely(() => this.engine.newGame(this.engine.S.cfg, false));
   }
+  /** Play again with the same rules: the next game of a series still in progress, otherwise a
+   *  fresh match (and a fresh series). A typed map code is kept; a random one is re-rolled. */
   rematch(): void {
+    const sr = this.store.series, live = !!sr && seriesWinners(sr).length === 0;
+    if (sr) this.store.series = live ? { ...sr, game: sr.game + 1 } : { ...sr, wins: sr.wins.map(() => 0), game: 1 };
+    const game = this.store.series ? this.store.series.game : 1;
     this.store.overResult = null;
-    this.safely(() => this.engine.newGame(this.engine.S.cfg, false));
+    this.safely(() => this.engine.newGame({ ...this.engine.S.cfg, ...this.mapFor(game) }, false));
+  }
+
+  /** The map for game `n` of the match being set up: the typed code (game 2 of a series becomes
+   *  CODE-2, so every game is a different, still reproducible, battlefield) or a new random one. */
+  private mapFor(game: number): { code: string; seed: number } {
+    const base = this.fixedCode || randomCode(), code = game > 1 ? `${base}-${game}` : base;
+    return { code, seed: seedFromCode(code) };
   }
 
   private buildConfig(): MatchConfig {
     const s = this.settings;
     return {
-      players: s.players.map((p) => ({ type: p.type, name: p.name })),
-      mode: s.mode, volleys: s.volleys, health: s.health, teams: s.teams, deal: s.deal, tracer: s.tracer,
-      wind: s.wind, size: s.size, biome: s.biome, time: s.time, weather: s.weather,
+      players: s.players.map((p) => ({ type: p.type, name: p.name, ...(s.teams === 'teams' && p.team != null ? { team: p.team } : {}) })),
+      mode: s.mode, volleys: s.volleys, health: s.health, teams: s.teams, deal: s.deal, tracer: s.tracer, timer: +s.timer || 0,
+      wind: s.wind, size: s.size, biome: s.biome, time: s.time, weather: s.weather, ...this.mapFor(1),
     };
   }
 
@@ -290,6 +346,13 @@ export class GameController {
       if (el && !el.matches('.fire, .sound')) this.audio.click();
     }, { capture: true, passive: true });
     window.addEventListener('keydown', this.onKey);
+    // Mouse wheel over the field: power; with Shift, the barrel angle.
+    cv.addEventListener('wheel', (e) => {
+      if (!this.canHuman()) return;
+      e.preventDefault();
+      const d = e.deltaY < 0 ? 1 : -1;
+      if (e.shiftKey) this.nudge(d, 0); else this.nudge(0, d);
+    }, { passive: false });
     cv.addEventListener('pointerdown', this.onPointerDown);
     cv.addEventListener('pointermove', this.onPointerMove);
     cv.addEventListener('pointerup', this.endDrag);
@@ -300,12 +363,15 @@ export class GameController {
     const cv = this.cv, stage = this.stage;
     if (!cv || !stage) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const cssW = stage.clientWidth || 960;
     const W = this.engine.W || 1200;
+    // Fit the field inside the stage at its true proportions. (It used to take the full width and
+    // let CSS cap the height, which squashed the picture whenever the window was short.)
+    const availW = stage.clientWidth || 960, availH = stage.clientHeight || 0;
+    const cssW = Math.max(120, availH > 0 ? Math.min(availW, (availH * W) / H) : availW);
     cv.width = Math.round(cssW * dpr);
     cv.height = Math.round((cssW * dpr * H) / W);
-    cv.style.width = '100%';
-    cv.style.height = 'auto';
+    cv.style.width = Math.round(cssW) + 'px';
+    cv.style.height = Math.round((cssW * H) / W) + 'px';
   };
 
   private startLoop(): void {
@@ -314,6 +380,8 @@ export class GameController {
     const frame = (now: number) => {
       const real = Math.min(0.05, (now - this.last) / 1000 || 0);
       this.last = now;
+      this.pad.poll(now);
+      this.buzz();
       // keep canvas backing in sync with world width (it changes per match)
       if (this.cv && this.engine.W && Math.abs(this.cv.height / this.cv.width - H / this.engine.W) > 0.001) this.resize();
       try {
@@ -330,6 +398,16 @@ export class GameController {
       this.raf = requestAnimationFrame(frame);
     };
     this.raf = requestAnimationFrame(frame);
+  }
+
+  /** Haptics, where the device has them: a short buzz when a human tank takes damage. */
+  private buzz(): void {
+    const S = this.engine.S;
+    if (!S || S.demo || !navigator.vibrate) return;
+    let taken = 0;
+    for (const t of S.tanks) if (!t.isAI) taken += S.taken[t.id] || 0;
+    if (taken > this.lastTaken) navigator.vibrate(Math.min(140, 24 + (taken - this.lastTaken) * 3));
+    this.lastTaken = taken;
   }
 
   // ---- input (port of src/f_ui.js) ----
@@ -417,6 +495,11 @@ export class GameController {
 
   private onKey = (e: KeyboardEvent): void => {
     if (e.key === 'Escape' && this.store.overlay === 'picker') { this.closePicker(); return; }
+    // P, or Escape with no shot armed, pauses a live match (Escape with a shot armed cancels it).
+    if (this.store.overlay === null && this.inLiveMatch() && !e.repeat && (e.key === 'p' || e.key === 'P' || (e.key === 'Escape' && !this.engine.isArmed()))) {
+      const t = e.target as HTMLElement | null;
+      if (!t?.closest?.('input, select')) { e.preventDefault(); this.openPause(); return; }
+    }
     if (!this.canHuman() || e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest?.('input, select, button, .overlay')) return;

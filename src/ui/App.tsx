@@ -7,6 +7,8 @@ import { Picker } from './Picker.tsx';
 import { GameOver } from './GameOver.tsx';
 import { Crash } from './Crash.tsx';
 import { Help } from './Help.tsx';
+import { Pause } from './Pause.tsx';
+import { Codex } from './Codex.tsx';
 
 /** What a screen reader hears as play moves on. Everything on the field is painted to a canvas,
  *  so this hidden live region is the only place turn changes and shot results are spoken. */
@@ -52,6 +54,8 @@ export function App(): React.JSX.Element {
       {overlay === 'over' && <GameOver />}
       {overlay === 'crash' && <Crash />}
       {overlay === 'help' && <Help />}
+      {overlay === 'pause' && <Pause />}
+      {overlay === 'codex' && <Codex />}
       <Announcer />
     </div>
   );

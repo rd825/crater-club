@@ -14,7 +14,7 @@ export function Help(): React.JSX.Element {
   useDialog(ref);
   return (
     <div className="overlay open" role="dialog" aria-modal="true" aria-label="How to play" ref={ref} tabIndex={-1}
-      onKeyDown={(e) => { if (e.key === 'Escape') g.closeHelp(); }}>
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); g.closeHelp(); } }}>
       <div className="sheet wide help">
         <h2>How to play</h2>
         <p className="lede">Take turns lobbing shots across ground you can reshape. Each turn: move if you like, shape the ground if you like, then fire once.</p>

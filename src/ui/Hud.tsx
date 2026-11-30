@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef } from 'react';
 import { useGame, useVersion } from './ctx.tsx';
 import { WEAPONS, TRACER } from '../data/weapons.ts';
 import { SHAPES } from '../data/shapes.ts';
@@ -16,25 +16,11 @@ const Keys = ({ caps, title }: { caps: string[]; title?: string }): React.JSX.El
   <span className="keys" aria-hidden="true" title={title}>{caps.map((c, i) => <kbd key={i}>{c}</kbd>)}</span>
 );
 
-/** Leaving a live match costs progress (the draft, a Playground session, the turn in flight), so
- *  the Menu button arms on the first press and only leaves on a second one within a few seconds. */
+/** During a match the Menu button opens the pause sheet (resume, settings, leave); with no match
+ *  in progress there is nothing to pause, so it goes straight to setup. */
 function MenuButton(): React.JSX.Element {
   const g = useGame();
-  const [armed, setArmed] = useState(false);
-  useEffect(() => {
-    if (!armed) return;
-    const id = setTimeout(() => setArmed(false), 4000);
-    return () => clearTimeout(id);
-  }, [armed]);
-  const press = () => {
-    if (armed || !g.inLiveMatch()) { setArmed(false); g.showMenu(); }
-    else setArmed(true);
-  };
-  return (
-    <button type="button" className={'ghost' + (armed ? ' leave' : '')} onClick={press} onBlur={() => setArmed(false)}>
-      {armed ? 'Leave match?' : 'Menu'}
-    </button>
-  );
+  return <button type="button" className="ghost" onClick={() => (g.inLiveMatch() ? g.openPause() : g.showMenu())}>Menu</button>;
 }
 
 export function Hud(): React.JSX.Element | null {
@@ -75,7 +61,8 @@ export function Hud(): React.JSX.Element | null {
             const base = k.isAI
               ? S.sandbox ? 'Target' : `${LEVELS[k.level!].label} computer`
               : `Player ${(k.isAI ? humans : ++humans)}`;
-            const role = k.dead ? 'Out' : S.health || S.sandbox ? base : `${base} · ${S.shots[k.id]} left`;
+            const side = S.teams ? ` · Team ${'AB'[S.teamOf[k.id]]}` : '';
+            const role = k.dead ? 'Out' : (S.health || S.sandbox ? base : `${base} · ${S.shots[k.id]} left`) + side;
             const score = S.health ? Math.max(0, Math.ceil(k.hp)) : S.sandbox && k.isAI ? S.taken[k.id] || 0 : S.scores[k.id];
             const unit = S.sandbox ? (k.isAI ? 'taken' : 'dealt') : '';
             const cls = ['pcard', live && k === t ? 'active' : '', k.dead ? 'dead' : ''].filter(Boolean).join(' ');
@@ -90,10 +77,10 @@ export function Hud(): React.JSX.Element | null {
           })}
         </div>
         <div className="meta">
-          <span className="round">{roundLabel}</span>
+          <span className="round">{roundLabel}{S.turnT > 0 && S.phase === 'aim' && <b className={'clock' + (S.turnT <= 5 ? ' low' : '')} role="timer" aria-label={`${Math.ceil(S.turnT)} seconds left`}>{Math.ceil(S.turnT)}s</b>}</span>
           <span className="wind">{windLabel}</span>
           <span className="env">{envLabel}</span>
-          {S.teams && !S.health && <span className="teamline">Left <b>{teamTotal(g, 0)}</b> · Right <b>{teamTotal(g, 1)}</b></span>}
+          {S.teams && !S.health && <span className="teamline">Team A <b>{teamTotal(g, 0)}</b> · Team B <b>{teamTotal(g, 1)}</b></span>}
         </div>
         <div className="barbtns">
           <button type="button" className="ghost sound" aria-label={`Sound: ${g.store.soundState}. Press to change the volume.`}

@@ -146,6 +146,23 @@ export function raster(G: Grid, h: Float32Array): void {
   }
 }
 
+/**
+ * Where a biome's pond / lake / river goes: the lowest ground that keeps clear of every tank.
+ * It asks for 90px of clearance first. On a crowded map no column has that, so it settles for
+ * less and less rather than give up (the original fell back to x=100, which put the water at
+ * seat 0's pad height). Shared by `features` and `makeSources` so both agree on the spot.
+ */
+function lowestClear(h: Float32Array, W: number, tanks: { x: number }[]): number {
+  for (const pad of [90, 64, 44, 28, 0]) {
+    let bx = -1, by = 0;
+    for (let x = 80; x < W - 80; x += 4) {
+      if (h[x] > by && tanks.every((t) => Math.abs(t.x - x) > pad)) { by = h[x]; bx = x; }
+    }
+    if (bx >= 0) return bx;
+  }
+  return W >> 1;
+}
+
 /** Water, lava and hollow pockets, kept clear of tank start columns. */
 export function features(G: Grid, rng: Rng, biome: string, h: Float32Array, tanks: Tank[], sea: number, coneX: number): void {
   const W = G.W,
@@ -170,16 +187,7 @@ export function features(G: Grid, rng: Rng, biome: string, h: Float32Array, tank
     for (let c = Math.max(0, (x0 / CELL) | 0); c <= Math.min(cols - 1, (x1 / CELL) | 0); c++)
       for (let r = r0; r < rows && g[r * cols + c] === AIR; r++) g[r * cols + c] = t;
   };
-  const lowest = (): number => {
-    let bx = 100,
-      by = 0;
-    for (let x = 80; x < W - 80; x += 4)
-      if (h[x] > by && clear(x, 90)) {
-        by = h[x];
-        bx = x;
-      }
-    return bx;
-  };
+  const lowest = (): number => lowestClear(h, W, tanks);
   if (biome === 'hills') {
     const x = lowest();
     flood(h[x] - 16, x - 150, x + 150, WATER);
@@ -211,18 +219,49 @@ export function features(G: Grid, rng: Rng, biome: string, h: Float32Array, tank
 }
 
 /**
+ * Give every tank dry ground to start on. Ponds, rivers and the caldera's lava lake are flooded
+ * after the seats are laid out, and can spread over a seat's pad (on a crowded map there may be
+ * nowhere clear to put them). Where liquid stands on a pad, raise the pad into an islet clear of
+ * the surface, and record the new height in `h` so the tank is set down on top of it.
+ * Deterministic (no rng). Run after `features`, before `makeSources`.
+ */
+export function dryPads(G: Grid, h: Float32Array, tanks: { x: number }[]): void {
+  const g = G.g, cols = G.cols, rows = G.rows, HALF = 34;
+  for (const t of tanks) {
+    const c0 = Math.max(0, ((t.x - HALF) / CELL) | 0), c1 = Math.min(cols - 1, ((t.x + HALF) / CELL) | 0);
+    // The highest open liquid surface over the pad (liquid sealed underground doesn't count).
+    let top = rows;
+    for (let c = c0; c <= c1; c++) {
+      for (let r = 0; r < rows; r++) {
+        const v = g[r * cols + c];
+        if (v === AIR) continue;
+        if ((v === WATER || v === LAVA) && r < top) top = r;
+        break;
+      }
+    }
+    if (top >= rows) continue;
+    const deck = Math.max(4, top - 4); // 8px above the surface: clear of water, and of lava's heat
+    for (let c = c0; c <= c1; c++) {
+      // the last few columns step down, so the islet has shoulders rather than sheer sides
+      const lip = Math.max(0, 5 - Math.min(c - c0, c1 - c)), first = deck + lip;
+      for (let r = first; r < rows; r++) {
+        const i = r * cols + c, v = g[i];
+        if (v !== AIR && v !== WATER && v !== LAVA) break;
+        g[i] = r < first + 3 ? TURF : DIRT;
+      }
+      for (let x = c * CELL; x < (c + 1) * CELL && x < h.length; x++) if (h[x] > first * CELL) h[x] = first * CELL;
+    }
+  }
+}
+
+/**
  * Living springs and vents: points that keep a biome's water/lava feature topped up turn to turn,
  * so a pond blasted dry fills back in and a volcano re-wells its lava. Deterministic (no rng).
  * Run after `features`, when the liquids are already in the grid, so `target` is their initial volume.
  */
 export function makeSources(G: Grid, biome: string, h: Float32Array, tanks: Tank[], coneX: number): LiquidSource[] {
   const W = G.W, H = G.H, cols = G.cols, rows = G.rows, g = G.g, out: LiquidSource[] = [];
-  const clear = (x: number, pad: number): boolean => tanks.every((t) => Math.abs(t.x - x) > pad);
-  const lowest = (): number => {
-    let bx = 100, by = 0;
-    for (let x = 80; x < W - 80; x += 4) if (h[x] > by && clear(x, 90)) { by = h[x]; bx = x; }
-    return bx;
-  };
+  const lowest = (): number => lowestClear(h, W, tanks);
   const count = (t: number, b: [number, number, number, number]): number => {
     let n = 0;
     for (let r = Math.max(0, b[1]); r <= Math.min(rows - 1, b[3]); r++)

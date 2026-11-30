@@ -17,8 +17,8 @@ import { createRng, timeSeed, type Rng } from './rng.ts';
 import type { UIBridge, AudioBridge, Scheduler } from './bridge.ts';
 import * as grid from './grid.ts';
 import { simStep } from './sim.ts';
-import { genHeight, flatten, raster, features, makeSources } from './mapgen.ts';
-import { WEAPONS, WEAPON_IDS, KINDS, MYSTERY_POOL, TRACER, type WeaponSpec } from '../data/weapons.ts';
+import { genHeight, flatten, raster, features, makeSources, dryPads } from './mapgen.ts';
+import { WEAPONS, WEAPON_IDS, KINDS, MYSTERY_POOL, TRACER, ID_ALIASES, type WeaponSpec } from '../data/weapons.ts';
 import { BIOMES } from '../data/biomes.ts';
 import { TIMES } from '../data/times.ts';
 import { WEATHER } from '../data/weather.ts';
@@ -50,6 +50,9 @@ export class Engine {
   G!: Grid;
   W = REF;
   rng: Rng = createRng(1);
+  /** Cosmetic-only randomness (extra blast debris). Never used for anything that affects play, so
+   *  tuning effects can't shift the gameplay RNG sequence and with it every seeded match. */
+  private fx: Rng = createRng(97);
   armed = false;
   preview: Preview = null;
   paused = false;
@@ -135,11 +138,14 @@ export class Engine {
     const sandbox = !demo && !!cfg.sandbox;
     const b = BIOMES[env.biome], n = cfg.players.length;
     const health = cfg.mode === 'health' && !sandbox;
-    const teams = !demo && !sandbox && cfg.teams === 'teams' && n >= 4 && n % 2 === 0;
+    // Two teams: each seat's chosen side, or (where none is set) the left half against the right.
+    // It needs three or more tanks with both sides represented; otherwise everyone plays alone.
+    const side = cfg.players.map((p, i) => (p.team === 0 || p.team === 1 ? p.team : i < Math.ceil(n / 2) ? 0 : 1));
+    const teams = !demo && !sandbox && cfg.teams === 'teams' && n >= 3 && side.includes(0) && side.includes(1);
     const W = this.W;
     const g: Game = {
-      demo, sandbox, taken: [], shotDmg: 0, stats: cfg.players.map(newStats), cfg, env, pal: b, sky: TIMES[env.time], g: b.space ? 150 : 300, vel: b.space ? 7 * Math.SQRT1_2 : 7,
-      health, per: health ? ARSENAL : cfg.volleys, teams, teamOf: cfg.players.map((_p, i) => (teams ? (i < n / 2 ? 0 : 1) : i)),
+      demo, sandbox, taken: [], shotDmg: 0, stats: cfg.players.map(newStats), log: [], logOpen: false, turnT: -1, embers: [], cfg, env, pal: b, sky: TIMES[env.time], g: b.space ? 150 : 300, vel: b.space ? 7 * Math.SQRT1_2 : 7,
+      health, per: health ? ARSENAL : cfg.volleys, teams, teamOf: cfg.players.map((_p, i) => (teams ? side[i] : i)),
       tanks: [], live: [], scores: [], shots: [], turn: 0, round: 1, phase: 'aim', wind: 0, lastId: null,
       projs: [], events: [], parts: [], floats: [], booms: [], bolts: [], props: [], drops: [], holes: [], bombs: [], goos: [], puffs: [], bits: [], sources: [],
       flash: 0, shake: 0, time: 0, tickN: 0, settleT: 0, flowT: 0, hazardDone: true, burnDone: true, slowT: 0, z: 1, zx: W / 2, zy: H / 2, dramaAt: 0,
@@ -169,15 +175,40 @@ export class Engine {
     const S = this.S;
     const { h, coneX } = genHeight(this.rng, biome, W);
     for (let x = 0; x < W; x++) h[x] = clamp(h[x] - 36, 150, 512);
+    const pitch = (W - 200) / (n - 1);
     cfg.players.forEach((p, i) => {
-      const x = clamp(100 + (i * (W - 200)) / (n - 1) + this.rand(-18, 18), 60, W - 60);
+      let x = clamp(100 + i * pitch + this.rand(-18, 18), 60, W - 60);
+      // Caldera: the crater at the cone holds a lava lake about 70px to each side. Stand a seat that
+      // falls inside it on the rim instead (as far as its neighbours leave room; dryPads() below
+      // covers whatever is left).
+      if (biome === 'caldera' && Math.abs(x - coneX) < 96) {
+        // ...but never within 64px of where the next seat on that side can be (its slot ± jitter).
+        const side = x >= coneX ? 1 : -1, slot = 100 + i * pitch, room = slot + side * (pitch - 18 - 64);
+        const rim = coneX + side * 96;
+        x = clamp(side > 0 ? Math.max(x, Math.min(rim, room)) : Math.min(x, Math.max(rim, room)), 60, W - 60);
+      }
       flatten(h, x, S.pal.sea || 0, W);
       S.tanks.push(this.mkTank(i, x, p.type, cfg.health, p.name));
       S.scores.push(0); S.shots.push(cfg.volleys); S.traces.push(null); S.marks.push(null);
     });
     S.live = S.tanks.slice();
+    // Islands need a sea. On a small or crowded map every valley can end up above the waterline
+    // (the hills are low and each tank's pad is lifted clear of it), so sink the lowest ground that
+    // is off the pads until it is under water.
+    const sea = S.pal.sea || 0;
+    if (sea) {
+      const offPad = (x: number): boolean => S.tanks.every((t) => Math.abs(t.x - x) > 36);
+      let xm = -1, wet = false;
+      for (let x = 0; x < W; x++) { if (h[x] > sea + 6) wet = true; if (offPad(x) && (xm < 0 || h[x] > h[xm])) xm = x; }
+      if (!wet && xm >= 0) {
+        const need = sea + 26 - h[xm];
+        for (let x = Math.max(0, xm - 150); x < Math.min(W, xm + 150); x++) if (offPad(x)) h[x] += need * Math.cos((((x - xm) / 150) * Math.PI) / 2) ** 2;
+      }
+    }
     this.G = grid.makeGrid(W, H); raster(this.G, h); features(this.G, this.rng, biome, h, S.tanks, S.pal.sea || 0, coneX);
-    S.sources = makeSources(this.G, biome, h, S.tanks, coneX);
+    const hFeat = h.slice(); // the ground as the features saw it, before any pad is raised
+    dryPads(this.G, h, S.tanks);
+    S.sources = makeSources(this.G, biome, hFeat, S.tanks, coneX);
     this.G.act = [0, 0, this.G.cols - 1, this.G.rows - 1]; this.G.dirty = null;
     for (const t of S.tanks) t.y = Math.round(h[Math.round(t.x)] / CELL) * CELL;
     const np = Math.round((13 * W) / REF);
@@ -350,6 +381,8 @@ export class Engine {
     if (S.health && !t.weapons.length) { t.weapons = this.dealArsenal(ARSENAL); t.sel = 0; this.floatText(t, 'resupplied', t.color); }
     t.sel = clamp(t.sel, 0, Math.max(0, t.weapons.length - 1));
     S.banner = S.sandbox ? (S.shotDmg > 0 ? { text: S.shotDmg + ' damage', t: 0, c: t.color } : null) : { text: t.isAI ? t.name + ' takes aim' : t.name + "'s turn", t: 0, c: t.color };
+    // A human's turn clock (see tick()): only real matches, and only when the match set one.
+    S.turnT = !t.isAI && !S.sandbox && !S.demo && (S.cfg.timer || 0) > 0 ? S.cfg.timer! : -1;
     this.ui.onSync(); this.saveStable();
     if (t.isAI) this.planAI(); else this.audio.turn();
   }
@@ -359,6 +392,7 @@ export class Engine {
     S.traces[S.turn] = S.curTrace; S.curTrace = []; this.cur().hitLast = 0;
     // Fold this turn's damage into each tank's tally. Every tank, not just the shooter: a Sticky
     // Bomb or a mine pays off on a later turn, and still counts as a hit for whoever fired it.
+    if (S.logOpen) { S.log[S.log.length - 1].dmg = S.stats[S.turn].cur; S.logOpen = false; }
     for (const st of S.stats) if (st.cur > 0) { st.hits = Math.min(st.shots, st.hits + 1); st.best = Math.max(st.best, st.cur); st.cur = 0; }
     const n = S.tanks.length, prev = S.turn;
     { const pk = S.tanks[prev]; if (pk.rooted && pk.rooted > 0) pk.rooted--; } // glue wears off after the rooted tank's turn
@@ -440,11 +474,12 @@ export class Engine {
     const result: GameOverResult = {
       title, color,
       rows: order.map((t) => ({
-        name: t.name, color: t.color, isAI: t.isAI,
+        id: t.id, name: t.name, color: t.color, isAI: t.isAI,
         sub: (t.isAI ? 'computer' : 'player') + (g.health ? ' · ' + g.scores[t.id] + ' damage dealt' : ''),
         score: g.health ? (t.dead ? 'out' : Math.ceil(t.hp)) : g.scores[t.id],
         stats: g.stats[t.id], won: won(t), dealt: g.scores[t.id],
       })),
+      log: g.log, code: g.cfg.code,
     };
     this.scheduler.set(() => { if (this.S === g) { this.audio.over(!!color); this.ui.onGameOver(result); } }, 900);
   }
@@ -455,7 +490,7 @@ export class Engine {
     this.stable = {
       v: 5, seed: S.cfg.seed, cfg: S.cfg, env: S.env, tracer: S.tracerRound, marks: S.marks, grid: grid.encodeGrid(this.G),
       scores: S.scores.slice(), turn: S.turn, round: S.round, shots: S.shots.slice(), wind: S.wind, props: S.props, bombs: S.bombs, goos: S.goos, lastId: S.lastId,
-      stats: S.stats.map((s) => ({ ...s })), sources: S.sources,
+      stats: S.stats.map((s) => ({ ...s })), sources: S.sources, log: S.log.slice(),
       tanks: S.tanks.map((t) => ({ x: t.x, y: t.y, angle: t.angle, power: t.power, weapons: t.weapons.slice(), sel: t.sel, fuel: t.fuel, hp: t.hp, dead: t.dead, shield: t.shield, hiccup: t.hiccup, rooted: t.rooted || 0, burning: t.burning || 0, usedShapes: t.usedShapes.slice() })),
     };
   }
@@ -475,7 +510,8 @@ export class Engine {
     for (const t of tanks!) {
       if (!t || !Number.isFinite(t.x) || !Number.isFinite(t.y) || !Array.isArray(t.weapons)) bad('tank');
       // A weapon this build doesn't know would crash the moment it was selected.
-      if (!t.weapons!.every((id) => typeof id === 'string' && !!WEAPONS[id])) bad('weapons');
+      // (An id renamed since the save was written is fine: restore() maps it through ID_ALIASES.)
+      if (!t.weapons!.every((id) => typeof id === 'string' && !!WEAPONS[ID_ALIASES[id] ?? id])) bad('weapons');
     }
     for (const k of ['scores', 'shots']) { const a = d[k]; if (!Array.isArray(a) || a.length !== n || !a.every((v) => Number.isFinite(v))) bad(k); }
     if (!Number.isInteger(d.turn) || (d.turn as number) < 0 || (d.turn as number) >= n) bad('turn');
@@ -499,9 +535,12 @@ export class Engine {
     // Springs and vents, so a resumed pond or lava lake keeps refilling. (`sources` and `stats` joined
     // the v5 snapshot later: an older save has no springs and starts its tallies from zero.)
     if (Array.isArray(d.sources)) S.sources = d.sources as Game['sources'];
+    const known = (id: string): string => ID_ALIASES[id] ?? id; // weapon ids renamed since the save
+    if (Array.isArray(d.log)) S.log = (d.log as Game['log']).map((e) => ({ ...e, id: known(e.id) }));
+    if (S.lastId) S.lastId = known(S.lastId);
     const stats = d.stats as Partial<TankStats>[] | undefined;
     if (Array.isArray(stats) && stats.length === S.stats.length) S.stats = stats.map((s) => ({ ...newStats(), ...s }));
-    S.tanks = savedTanks.map((t, i) => Object.assign(this.mkTank(i, t.x!, cfg.players[i].type, cfg.health, cfg.players[i].name), t));
+    S.tanks = savedTanks.map((t, i) => Object.assign(this.mkTank(i, t.x!, cfg.players[i].type, cfg.health, cfg.players[i].name), t, { weapons: t.weapons!.map(known) }));
     S.live = S.tanks.filter((t) => !t.dead);
     S.traces = S.tanks.map(() => null);
     const marks = d.marks as Game['marks'] | undefined;
@@ -635,6 +674,7 @@ export class Engine {
     const w = WEAPONS[id], sp = w.spec;
     t.sel = clamp(t.sel, 0, Math.max(0, t.weapons.length - 1));
     if (!sp.self) S.stats[t.id].shots++;
+    S.log.push({ by: t.id, id, dmg: 0 }); S.logOpen = true; S.turnT = -1;
     if (!S.health && !S.sandbox) S.shots[t.id]--;
     S.phase = 'flight'; S.settleT = 0; S.curTrace = []; S.aiPlan = null; S.hazardDone = false;
     const off = 0;
@@ -949,7 +989,9 @@ export class Engine {
       }
       case 'sauce': {
         boom();
-        const n = S.precip === 'rain' ? 110 : 200;
+        // Lava thrown scales with the shell's size (Hot Sauce, r30, is the full splash; Magma Mortar's
+        // three small shells throw less each).
+        const n = Math.round((S.precip === 'rain' ? 110 : 200) * clamp((p.r / 30) ** 2, 0.3, 1));
         for (let i = 0; i < n; i++) S.bits.push({ x: x + this.rand(-8, 8), y: y - 6 - this.rand(0, 10), vx: this.rand(-130, 130), vy: -this.rand(60, 260), t: LAVA });
         this.audio.sizzle();
         break;
@@ -1295,6 +1337,12 @@ export class Engine {
       const a = this.rand(Math.PI, 2 * Math.PI), sp = this.rand(120, 200 + r * 4);
       S.parts.push(this.allocPart(x, y, Math.cos(a) * sp, Math.sin(a) * sp, this.rand(0.25, 0.7), '#ffd98a', 1.6, true));
     }
+    // Bigger blasts throw extra debris: clods of the local dirt and a few glowing embers that hang
+    // in the air longer. Kept in their own list and drawn from the cosmetic RNG (see `fx`).
+    if (!wet && r >= 24) for (let i = 0, n = Math.min(28, (r / 2.4) | 0), fx = this.fx; i < n && S.embers.length < 220; i++) {
+      const a = fx.rand(Math.PI * 1.08, Math.PI * 1.92), sp = fx.rand(90, 170 + r * 5), hot = i % 3 === 0;
+      S.embers.push({ x: x + fx.rand(-r, r) * 0.3, y: y - 2, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: 0, life: fx.rand(0.7, hot ? 1.7 : 1.3), c: hot ? '#ffb866' : S.pal.dust, s: fx.rand(2, hot ? 3 : 4.4), spark: hot });
+    }
     if (r >= 40) S.flash = Math.max(S.flash, Math.min(0.7, r / 160));
     S.shake = Math.min(18, S.shake + r * 0.14);
     if (r >= 76) this.drama(x, y);
@@ -1597,7 +1645,7 @@ export class Engine {
     const step = (tries: number) => {
       const S = this.S;
       const bomb = L.smart > 0 && S.bombs.find((b) => b.tank !== me.id && Math.abs(b.x - me.x) < b.r + 14);
-      const hot = this.inLava(me), flinch = tries === 0 && me.hitLast >= 16 && this.rnd() < L.dodge;
+      const hot = this.inLava(me) || this.nearLava(me) || this.inGoo(me), flinch = tries === 0 && me.hitLast >= 16 && this.rnd() < L.dodge;
       if ((bomb || hot || flinch) && tries < 2 && me.fuel > 0 && !this.isBuried(me)) {
         const dir = bomb ? (me.x >= bomb.x ? 1 : -1) : me.x < 90 ? 1 : me.x > W - 90 ? -1 : this.rnd() < 0.5 ? -1 : 1;
         if (this.startMove(me, dir)) { this.ui.onSync(); this.later(g, 900, () => step(tries + 1)); return; }
@@ -1627,6 +1675,16 @@ export class Engine {
   private tick(): void {
     const DT = 1 / 120, S = this.S, W = this.W;
     S.time += DT; S.tickN++;
+    // Turn clock: when a human's time runs out the shot goes as aimed. It counts real seconds (the
+    // sim runs GAME_SPEED fast), stops with the sim when paused, and waits out a drive in progress.
+    if (S.turnT > 0 && S.phase === 'aim') {
+      const before = Math.ceil(S.turnT);
+      S.turnT -= DT / GAME_SPEED;
+      if (S.turnT <= 0) {
+        if (this.cur().moveLeft > 0) S.turnT = 0.01;
+        else { S.turnT = -1; this.armed = false; this.fire(); }
+      } else if (Math.ceil(S.turnT) !== before) { if (S.turnT <= 5) this.audio.arm(); this.ui.onSync(); }
+    }
     for (let i = S.events.length - 1; i >= 0; i--) if (S.events[i].t <= S.time) S.events.splice(i, 1)[0].fn();
     for (let i = S.projs.length - 1; i >= 0; i--) { const p = S.projs[i]; if (p && !p.dead) this.stepProj(p); }
     { const a = S.projs; let w = 0; for (let i = 0; i < a.length; i++) { const p = a[i]; if (p && !p.dead) a[w++] = p; } a.length = w; }
@@ -1681,6 +1739,7 @@ export class Engine {
     for (const p of S.projs) { p.trail!.push(p.x, p.y); if (p.trail!.length > (p.seek ? 10 : 32)) p.trail!.splice(0, 2); }
     // In-place compaction (no per-frame array allocation); culled parts return to the freelist.
     { const a = S.parts; let w = 0; for (let i = 0; i < a.length; i++) { const q = a[i]; q.t += dt; q.vy += 520 * dt; q.x += q.vx * dt; q.y += q.vy * dt; if (q.t < q.life) a[w++] = q; else this.freePart(q); } a.length = w; }
+    { const a = S.embers; let w = 0; for (let i = 0; i < a.length; i++) { const q = a[i]; q.t += dt; q.vy += 520 * dt; q.x += q.vx * dt; q.y += q.vy * dt; if (q.t < q.life) a[w++] = q; } a.length = w; }
     { const a = S.puffs; let w = 0; for (let i = 0; i < a.length; i++) { const q = a[i]; q.t += dt; q.x += (q.vx + S.wind * 0.3) * dt; q.y += q.vy * dt; q.r += 12 * dt; if (q.t < q.life) a[w++] = q; } a.length = w; }
     for (const t of S.tanks) {
       t.recoil *= Math.pow(0.002, dt);

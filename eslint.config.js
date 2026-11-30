@@ -9,7 +9,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 
 export default tseslint.config(
   // The archived vanilla game under legacy/ is reference-only and is not linted.
-  { ignores: ['dist', 'legacy', 'coverage', 'test-results', 'playwright-report', 'tests/visual/out', '.netlify'] },
+  { ignores: ['dist', 'legacy', 'coverage', 'test-results', 'playwright-report', 'tests/visual/out', 'tests/balance/out', '.netlify', '.claude'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

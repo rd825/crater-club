@@ -3,7 +3,7 @@ import { useGame, useVersion } from './ctx.tsx';
 import { useDialog } from './useDialog.ts';
 import { BIOMES } from '../data/biomes.ts';
 import { WEATHER } from '../data/weather.ts';
-import { OPTS, NAME_MAX, type Settings } from '../data/options.ts';
+import { OPTS, NAME_MAX, CODE_MAX, cleanCode, type Settings } from '../data/options.ts';
 import { MAXP, SEATS, type PlayerType } from '../engine/constants.ts';
 
 const PLAYER_OPTS: [PlayerType, string][] = [
@@ -33,9 +33,14 @@ export function Menu(): React.JSX.Element {
 
   const amountField = s.mode === 'health' ? 'health' : 'volleys';
   const amountLabel = s.mode === 'health' ? 'Starting health' : 'Volleys each';
-  // Two teams split the seats down the middle, so they need an even count of four or more;
-  // otherwise the engine plays everyone for themselves. Say so rather than ignore the choice.
-  const teamsOff = s.teams === 'teams' && (s.players.length < 4 || s.players.length % 2 !== 0);
+  // Two teams: each seat picks a side (left half A, right half B until changed). The engine needs
+  // three or more tanks with both sides represented; say so rather than ignore the choice.
+  const sideOf = (i: number): 0 | 1 => s.players[i].team ?? (i < Math.ceil(s.players.length / 2) ? 0 : 1);
+  const sides = s.players.map((_p, i) => sideOf(i));
+  const teamsOff = s.teams === 'teams' && (s.players.length < 3 || !sides.includes(0) || !sides.includes(1));
+  // The daily map: the local date as a code, so everyone who plays today's map gets the same field.
+  const now = new Date(), two = (v: number): string => String(v).padStart(2, '0');
+  const today = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
   const cap = (t: string): string => t[0].toUpperCase() + t.slice(1);
   const notes = [
     s.biome !== 'random' && `${BIOMES[s.biome].label}: ${BIOMES[s.biome].blurb}`,
@@ -66,6 +71,12 @@ export function Menu(): React.JSX.Element {
                   <select value={p.type} aria-label={`Seat ${i + 1} player`} onChange={(e) => setPlayers(s.players.map((q, j) => (j === i ? { ...q, type: e.target.value as PlayerType } : q)))}>
                     {PLAYER_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                   </select>
+                  {s.teams === 'teams' && (
+                    <select className="team-in" value={sideOf(i)} aria-label={`Seat ${i + 1} team`} onChange={(e) => setPlayers(s.players.map((q, j) => (j === i ? { ...q, team: (+e.target.value ? 1 : 0) as 0 | 1 } : q)))}>
+                      <option value={0}>Team A</option>
+                      <option value={1}>Team B</option>
+                    </select>
+                  )}
                 </div>
               ))}
             </div>
@@ -83,8 +94,10 @@ export function Menu(): React.JSX.Element {
               <Field label="Confirm shots" k="confirm" value={s.confirm} onChange={(v) => set({ confirm: v as Settings['confirm'] })} />
               <Field label="Sides" k="teams" value={s.teams} onChange={(v) => set({ teams: v as Settings['teams'] })} />
               <Field label="Tracer round" k="tracer" value={s.tracer} onChange={(v) => set({ tracer: v as Settings['tracer'] })} />
+              <Field label="Turn timer" k="timer" value={s.timer} onChange={(v) => set({ timer: v })} />
+              <Field label="Match length" k="series" value={s.series} onChange={(v) => set({ series: v })} />
             </div>
-            {teamsOff && <p className="note warn">Teams need an even number of tanks, four or more. With {s.players.length}, this match will be everyone for themselves.</p>}
+            {teamsOff && <p className="note warn">{s.players.length < 3 ? 'Teams need three or more tanks.' : 'Both teams need at least one tank.'} As set, this match will be everyone for themselves.</p>}
           </div>
 
           <div className="group">
@@ -95,7 +108,13 @@ export function Menu(): React.JSX.Element {
               <Field label="Time" k="time" value={s.time} onChange={(v) => set({ time: v })} />
               <Field label="Weather" k="weather" value={s.weather} onChange={(v) => set({ weather: v })} />
               <Field label="Wind" k="wind" value={s.wind} onChange={(v) => set({ wind: v })} />
-              {g.store.glowOk && <Field label="Glow effect" k="glow" value={s.glow} onChange={(v) => set({ glow: v as Settings['glow'] })} />}
+              <label className="field"><span>Map code</span>
+                <span className="coderow">
+                  <input type="text" maxLength={CODE_MAX} placeholder="Random" value={s.mapCode} spellCheck={false} autoCapitalize="characters"
+                    onChange={(e) => set({ mapCode: cleanCode(e.target.value) })} />
+                  <button type="button" className="ghost" title="Today's map: the same battlefield for everyone who plays it" onClick={() => set({ mapCode: s.mapCode === today ? '' : today })}>{s.mapCode === today ? 'Clear' : 'Today'}</button>
+                </span>
+              </label>
             </div>
             {notes.map((n) => <p key={n} className="note">{n}</p>)}
           </div>
@@ -110,7 +129,11 @@ export function Menu(): React.JSX.Element {
         <div className="go">
           <button type="button" className="primary" data-autofocus={g.store.hasResume ? undefined : true} onClick={() => g.startMatch()}>Start match</button>
           <button type="button" className="ghost" onClick={() => g.startPlayground()}>Playground</button>
-          <button type="button" className="ghost" onClick={() => g.openHelp()}>How to play</button>
+        </div>
+        <div className="links">
+          <button type="button" className="link" onClick={() => g.openHelp()}>How to play</button>
+          <button type="button" className="link" onClick={() => g.openCodex()}>Weapons &amp; record</button>
+          <button type="button" className="link" onClick={() => g.openPause()}>Settings</button>
         </div>
         <p className="note foot">
           {rec.played > 0

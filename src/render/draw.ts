@@ -169,6 +169,13 @@ export class Renderer {
     for (const t of S.tanks) this.drawTank(eng, t);
 
     ctx.imageSmoothingEnabled = true; ctx.drawImage(C.cv, 0, 0, W, H);
+    // Blasts light what is around them: a warm additive wash that fades with the fireball (the
+    // cheap canvas stand-in for real dynamic terrain lighting).
+    for (const b of S.booms) if (!b.soft && b.r >= 20) {
+      const lr = b.r * 3.2, a = (1 - b.t) * (1 - b.t) * 0.34, lg = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, lr);
+      lg.addColorStop(0, `rgba(255,214,150,${a})`); lg.addColorStop(0.45, `rgba(255,150,70,${a * 0.42})`); lg.addColorStop(1, 'rgba(255,120,40,0)');
+      ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = lg; ctx.fillRect(b.x - lr, b.y - lr, lr * 2, lr * 2); ctx.globalCompositeOperation = 'source-over';
+    }
     ctx.fillStyle = ctx.strokeStyle = pal.pc; ctx.lineCap = 'round';
     for (const p of S.props) { ctx.save(); ctx.translate(p.x, p.y0 + 1); this.drawProp(pal.prop, p.s, p.f); ctx.restore(); }
     ctx.lineCap = 'butt';
@@ -304,12 +311,14 @@ export class Renderer {
         ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = (1 - k) * (b.r > 120 ? 0.6 : 1);
         ctx.drawImage(sp.fireball, b.x - rad * 1.3, b.y - rad * 1.3, rad * 2.6, rad * 2.6);
         ctx.globalCompositeOperation = 'source-over';
+        // a thin shock ring racing out ahead of the fireball
+        if (b.r >= 20) { ctx.globalAlpha = (1 - k) * 0.45; ctx.strokeStyle = '#fff3d6'; ctx.lineWidth = 1.5 + 2.5 * (1 - k); ctx.beginPath(); ctx.arc(b.x, b.y, b.r * (0.5 + 1.6 * e), 0, 6.2832); ctx.stroke(); }
         ctx.globalAlpha = (1 - k) * 0.85; ctx.strokeStyle = b.c; ctx.lineWidth = 3.5 * (1 - k) + 0.6; ctx.beginPath(); ctx.arc(b.x, b.y, b.r * (0.45 + 1.1 * e), 0, 6.2832); ctx.stroke();
         if (b.r >= 60) { ctx.globalAlpha = (1 - k) * 0.4; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(b.x, b.y, b.r * (0.6 + 1.7 * e), 0, 6.2832); ctx.stroke(); }
       }
     }
     ctx.globalAlpha = 1;
-    for (const q of S.parts) {
+    for (const list of [S.parts, S.embers]) for (const q of list) {
       const a = 1 - q.t / q.life;
       if (q.spark) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = a; ctx.strokeStyle = q.c; ctx.lineWidth = q.s; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.vx * 0.035, q.y - q.vy * 0.035); ctx.stroke(); ctx.globalCompositeOperation = 'source-over'; }
       else { ctx.globalAlpha = a; ctx.fillStyle = q.c; ctx.fillRect(q.x, q.y, q.s, q.s); }
