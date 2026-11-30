@@ -1,13 +1,12 @@
 // Flight-icon rendering for projectiles. Turns the bundled game-icons.net silhouettes
 // (see weapon-icons.ts, CC BY 3.0) into small, recoloured, outlined chips the canvas
-// renderer stamps onto a shot in flight — so a fired weapon reads as *what it is* instead
-// of a generic glowing circle. Browser-only (needs document/Image); the pure engine and the
-// headless tests never touch it. Everything is memoised: the SVG is decoded once into a white
+// renderer stamps onto a shot in flight, instead of a generic glowing circle. Browser-only
+// (needs document/Image); the pure engine and the headless tests never touch it. Everything is memoised: the SVG is decoded once into a white
 // "master", and each (icon, tank-colour) pair is baked once into a ready-to-draw chip.
 
 import { INK } from '../engine/constants.ts';
 import { mix } from '../engine/color.ts';
-import { ICON_BODIES, ICON_VIEWBOX, WEAPON_ICON } from './weapon-icons.ts';
+import { BALL, BLACK_HOLE, ICON_BODIES, ICON_VIEWBOX, ROCKET, WEAPON_ICON } from './weapon-icons.ts';
 
 const TAU = 6.2832;
 const MASTER = 64; // px the SVG is rasterised to (then scaled per shot)
@@ -69,23 +68,14 @@ function buildChip(master: HTMLCanvasElement, color: string): HTMLCanvasElement 
   return c;
 }
 
-// How a flight icon should be oriented in the air. Most silhouettes have an unmistakable "up"
-// (a bomb, a grenade, a mortar, a flame), so the default is to hold them UPRIGHT — a rocket or a
-// bomb tumbling end-over-end after it's fired just looks wrong. Two exceptions:
-//  - SPIN: genuinely round or self-rotating things (a ball, a saw blade, a flipping coin, a
-//    boomerang, a vortex) keep rolling.
-//  - POINT: unmistakably directional things (a rocket, a needle, a drill bit, a comet, a gun)
-//    aim their nose down the shot. `base` is the angle the art's nose already points, in canvas
-//    radians (0 = +x/right, +y = down), so we rotate by (heading − base) to line it up with flight.
-const SPIN_ICONS = new Set([
-  'basketball-ball', 'circular-saw', 'boomerang', 'marbles', 'two-coins', 'vortex', 'rock',
-]);
+// How a flight icon is turned in the air:
+//  - SPIN: the round ones (the ball, the black hole's disc) keep rolling.
+//  - POINT: the rocket aims its nose down the shot. `base` is the angle the art's nose already
+//    points, in canvas radians (0 = +x/right, +y = down), so we rotate by (heading − base).
+// Anything else would be held upright.
+const SPIN_ICONS = new Set([BALL, BLACK_HOLE]);
 const POINT_ICONS: Record<string, number> = {
-  rocket: Math.PI / 4, // nose points down-right
-  'cannon-ball': Math.PI / 4, // flaming shot, ball leads down-right with the tail behind
-  'sewing-needle': Math.PI / 4, // sharp tip points down-right
-  drill: (3 * Math.PI) / 4, // bit points down-left
-  revolver: 0, // barrel points right
+  [ROCKET]: Math.PI / 4, // nose points down-right
 };
 
 export interface FlightOrient {
