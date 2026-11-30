@@ -98,6 +98,7 @@ export function Hud(): React.JSX.Element | null {
         <div className="barbtns">
           <button type="button" className="ghost sound" aria-label={`Sound: ${g.store.soundState}. Press to change the volume.`}
             title="Volume: high → mid → low → off" onClick={() => g.cycleSound()}>Sound {g.store.soundState}</button>
+          <button type="button" className="ghost" aria-label="How to play" title="How to play" onClick={() => g.openHelp()}>?</button>
           <MenuButton />
         </div>
       </header>

@@ -34,7 +34,8 @@ export interface Bit {
 }
 
 export interface MatchConfig {
-  players: { type: PlayerType }[];
+  /** `name` overrides the seat's default name (Mint, Rose, …) when set. */
+  players: { type: PlayerType; name?: string }[];
   mode: 'volleys' | 'health';
   volleys: number;
   health: number;
@@ -362,5 +363,7 @@ export interface DraftView {
 export interface GameOverResult {
   title: string;
   color: string;
-  rows: { name: string; color: string; isAI: boolean; sub: string; score: string | number; stats: TankStats }[];
+  /** One row per tank, best first. `won` marks the winning tank or team (nobody, on a draw);
+   *  `dealt` is the damage it did to rivals over the match. */
+  rows: { name: string; color: string; isAI: boolean; sub: string; score: string | number; stats: TankStats; won: boolean; dealt: number }[];
 }

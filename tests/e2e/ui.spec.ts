@@ -28,7 +28,7 @@ test('the Menu button asks before leaving a live match', async ({ page }) => {
   const cap = captureErrors(page);
   await boot(page);
   await startMatch(page, { players: [{ type: 'human' }, { type: 'regular' }], volleys: 3, seed: 11 });
-  const menu = page.locator('.barbtns button').nth(1);
+  const menu = page.locator('.barbtns button').last(); // Sound, ?, Menu
   await expect(menu).toHaveText('Menu');
   await menu.click();
   await expect(menu).toHaveText('Leave match?');
@@ -89,4 +89,79 @@ test('an engine error shows the crash screen, and the match resumes from the las
   expect(await page.evaluate(() => (window as any).__crater.engine.S.round)).toBe(round);
   const t0 = await page.evaluate(() => (window as any).__crater.engine.S.time);
   await page.waitForFunction((t) => (window as any).__crater.engine.S.time > t, t0);
+});
+
+test('How to play opens from setup, and from a match where it pauses play', async ({ page }) => {
+  const cap = captureErrors(page);
+  await boot(page);
+  const setup = page.getByRole('dialog', { name: 'Game setup' });
+  await expect(setup.locator('.note.foot')).toContainText('First time here?');
+  await setup.getByRole('button', { name: 'How to play' }).click();
+  const help = page.getByRole('dialog', { name: 'How to play' });
+  await expect(help.locator('.steps li')).toHaveCount(6);
+  await page.keyboard.press('Escape');
+  await expect(setup).toBeVisible();
+  await expect(setup.locator('.note.foot')).not.toContainText('First time here?');
+
+  await startMatch(page, { players: [{ type: 'human' }, { type: 'regular' }], volleys: 3, seed: 11 });
+  await page.waitForFunction(() => (window as any).__crater.engine.canHuman());
+  await page.locator('.barbtns').getByRole('button', { name: 'How to play' }).click();
+  await expect(help).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__crater.engine.paused)).toBe(true);
+  await help.getByRole('button', { name: 'Got it' }).click();
+  await expect(help).toBeHidden();
+  expect(await page.evaluate(() => { const g = (window as any).__crater; return !g.engine.paused && g.store.overlay === null && g.engine.canHuman(); })).toBe(true);
+  expect(cap.errors).toEqual([]);
+});
+
+test('a named tank plays, the result can be shared, and the record counts the match', async ({ page, context }) => {
+  const cap = captureErrors(page);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await boot(page);
+  // name the first seat on the setup screen; it is kept to the length limit
+  await page.getByLabel('Seat 1 name').fill('Katya the Magnificent');
+  expect(await page.evaluate(() => (window as any).__crater.settings.players[0].name)).toBe('Katya the Ma');
+  await page.getByLabel('Seat 1 name').fill('Katya');
+  // a one-volley match through the real Start button, so the name travels the real path
+  await page.evaluate(() => { const g = (window as any).__crater; g.saveSettings({ ...g.settings, volleys: 1, deal: 'random', tracer: 'off', confirm: 'off', biome: 'hills', time: 'noon', weather: 'clear' }); });
+  await page.getByRole('button', { name: 'Start match' }).click();
+  await page.waitForFunction(() => (window as any).__crater.engine.canHuman());
+  await expect(page.locator('.pcard .pname').first()).toHaveText('Katya');
+  await page.evaluate(() => { const e = (window as any).__crater.engine; e.loadAndAim('shell', e.S.tanks[1]); });
+  await page.locator('.act .fire').click();
+  const over = page.getByRole('dialog', { name: 'Final result' });
+  await expect(over).toBeVisible({ timeout: 60_000 });
+  await expect(over.locator('.final b').first()).toContainText('Katya');
+
+  // no share sheet in this browser, so Share copies the result as text
+  await page.evaluate(() => { (navigator as any).share = undefined; });
+  await over.getByRole('button', { name: 'Share' }).click();
+  await expect(over.locator('.sharenote')).toHaveText('Copied to clipboard');
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toContain('Crater Club — ');
+  expect(text).toContain('Katya: ');
+
+  // the match is in the lifetime record, and survives a reload
+  await over.getByRole('button', { name: 'Setup' }).click();
+  await expect(page.locator('.note.foot')).toContainText('Your record: 1 played');
+  await page.reload();
+  await expect(page.locator('.note.foot')).toContainText('Your record: 1 played');
+  expect(cap.errors).toEqual([]);
+});
+
+test('the Glow effect lays an overlay exactly over the field, and only when switched on', async ({ page }) => {
+  const cap = captureErrors(page);
+  await boot(page);
+  test.skip(!(await page.evaluate(() => (window as any).__crater.store.glowOk)), 'WebGL is not available in this browser');
+  await startMatch(page, { players: [{ type: 'human' }, { type: 'regular' }], volleys: 3, seed: 11 });
+  const glow = page.locator('#glow');
+  await expect(glow).toBeHidden();
+  await page.evaluate(() => { const g = (window as any).__crater; g.saveSettings({ ...g.settings, glow: 'on' }); });
+  await expect(glow).toBeVisible();
+  const boxes = await page.evaluate(() => ['glow', 'field'].map((id) => { const r = document.getElementById(id)!.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); }));
+  expect(boxes[0]).toEqual(boxes[1]);
+  expect(await page.evaluate(() => getComputedStyle(document.getElementById('glow')!).pointerEvents)).toBe('none');
+  await page.evaluate(() => { const g = (window as any).__crater; g.saveSettings({ ...g.settings, glow: 'off' }); });
+  await expect(glow).toBeHidden();
+  expect(cap.errors).toEqual([]);
 });

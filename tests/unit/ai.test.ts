@@ -97,20 +97,43 @@ describe('match tallies', () => {
 });
 
 describe('a shot always comes down', () => {
-  // A zero-gravity lock-on beam that misses can circle its target at the radius its turn rate
-  // allows, never closing and never leaving the map. That used to hold the match in its flight
-  // phase forever (seen as a frozen 6-tank match); the beam now burns out instead.
+  // A zero-gravity lock-on beam that misses its first pass can circle its target at the radius its
+  // turn rate allows, never closing and never leaving the map. That used to hold the match in its
+  // flight phase forever (seen as a frozen 6-tank match). Now the beam's turn tightens the longer it
+  // has flown, so the circle spirals in and it connects; and if it somehow never did, it burns out.
+  const orbit = (id: string): { eng: Engine; frames: number; taken: number } => {
+    const eng = arena('hills', 101), foe = eng.S.tanks[1];
+    eng.loadAndAim(id, foe);
+    eng.fire();
+    const beam = eng.S.projs[0];
+    // Broadside to the target, one turning-radius away: the stable orbit.
+    beam.x = foe.x; beam.y = foe.y - 7 - 134; beam.vx = 900; beam.vy = 0;
+    let frames = 0;
+    while (eng.S.phase === 'flight' && frames < 600) { eng.advance(0.05); frames++; }
+    return { eng, frames, taken: eng.S.taken[foe.id] || 0 };
+  };
   for (const id of ['neutron', 'turbocannon']) {
-    it(`${id} put into an orbit around its target burns out and the turn ends`, () => {
-      const eng = arena('hills', 101), foe = eng.S.tanks[1];
-      eng.loadAndAim(id, foe);
-      eng.fire();
-      const beam = eng.S.projs[0];
-      // Broadside to the target, one turning-radius away: the stable orbit.
-      beam.x = foe.x; beam.y = foe.y - 7 - 134; beam.vx = 900; beam.vy = 0;
-      let frames = 0;
-      while (eng.S.phase === 'flight' && frames < 600) { eng.advance(0.05); frames++; }
-      expect(eng.S.phase, `still in flight after ${frames} frames`).not.toBe('flight');
+    it(`${id} put into an orbit around its target spirals in and hits it`, () => {
+      const r = orbit(id);
+      expect(r.eng.S.phase, `still in flight after ${r.frames} frames`).not.toBe('flight');
+      expect(r.taken, 'damage to the orbited tank').toBeGreaterThan(0);
     });
   }
+
+  it('a beam with nothing left to hit still ends its flight (burn-out backstop)', () => {
+    const eng = arena('hills', 101), foe = eng.S.tanks[1];
+    eng.loadAndAim('neutron', foe);
+    eng.fire();
+    const beam = eng.S.projs[0];
+    // Mark the only rival as already pierced: the beam stops steering, and here it is boxed in a
+    // tight circle by hand each tick so it can neither connect nor fly off the map.
+    beam.hitIds = [foe.id];
+    let frames = 0;
+    while (eng.S.phase === 'flight' && frames < 600) {
+      const a = frames * 0.4; beam.x = 600 + Math.cos(a) * 40; beam.y = 60 + Math.sin(a) * 20;
+      eng.advance(0.05); frames++;
+    }
+    expect(eng.S.phase, `still in flight after ${frames} frames`).not.toBe('flight');
+    expect(eng.S.taken[foe.id] || 0).toBe(0);
+  });
 });

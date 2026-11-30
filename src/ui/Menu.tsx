@@ -3,7 +3,7 @@ import { useGame, useVersion } from './ctx.tsx';
 import { useDialog } from './useDialog.ts';
 import { BIOMES } from '../data/biomes.ts';
 import { WEATHER } from '../data/weather.ts';
-import { OPTS, type Settings } from '../data/options.ts';
+import { OPTS, NAME_MAX, type Settings } from '../data/options.ts';
 import { MAXP, SEATS, type PlayerType } from '../engine/constants.ts';
 
 const PLAYER_OPTS: [PlayerType, string][] = [
@@ -22,7 +22,8 @@ export function Menu(): React.JSX.Element {
   const s = g.settings;
 
   const set = (patch: Partial<Settings>) => g.saveSettings({ ...s, ...patch, players: patch.players ?? s.players });
-  const setPlayers = (players: { type: PlayerType }[]) => g.saveSettings({ ...s, players });
+  const setPlayers = (players: Settings['players']) => g.saveSettings({ ...s, players });
+  const rec = g.store.record;
   const setCount = (d: number) => {
     const next = Math.max(2, Math.min(MAXP, s.players.length + d));
     const players = s.players.slice(0, next);
@@ -58,12 +59,14 @@ export function Menu(): React.JSX.Element {
             </div>
             <div className="playerRows">
               {s.players.map((p, i) => (
-                <label key={i} className="prow">
-                  <span className="seatdot" style={{ background: SEATS[i].c, color: SEATS[i].c }} /> Seat {i + 1}
-                  <select value={p.type} onChange={(e) => { const players = s.players.map((q, j) => (j === i ? { type: e.target.value as PlayerType } : q)); setPlayers(players); }}>
+                <div key={i} className="prow">
+                  <span className="seatdot" style={{ background: SEATS[i].c, color: SEATS[i].c }} />
+                  <input type="text" className="pname-in" maxLength={NAME_MAX} placeholder={SEATS[i].name} aria-label={`Seat ${i + 1} name`}
+                    value={p.name ?? ''} onChange={(e) => setPlayers(s.players.map((q, j) => (j === i ? { ...q, name: e.target.value.slice(0, NAME_MAX) } : q)))} />
+                  <select value={p.type} aria-label={`Seat ${i + 1} player`} onChange={(e) => setPlayers(s.players.map((q, j) => (j === i ? { ...q, type: e.target.value as PlayerType } : q)))}>
                     {PLAYER_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                   </select>
-                </label>
+                </div>
               ))}
             </div>
           </div>
@@ -92,6 +95,7 @@ export function Menu(): React.JSX.Element {
               <Field label="Time" k="time" value={s.time} onChange={(v) => set({ time: v })} />
               <Field label="Weather" k="weather" value={s.weather} onChange={(v) => set({ weather: v })} />
               <Field label="Wind" k="wind" value={s.wind} onChange={(v) => set({ wind: v })} />
+              {g.store.glowOk && <Field label="Glow effect" k="glow" value={s.glow} onChange={(v) => set({ glow: v as Settings['glow'] })} />}
             </div>
             {notes.map((n) => <p key={n} className="note">{n}</p>)}
           </div>
@@ -106,11 +110,13 @@ export function Menu(): React.JSX.Element {
         <div className="go">
           <button type="button" className="primary" data-autofocus={g.store.hasResume ? undefined : true} onClick={() => g.startMatch()}>Start match</button>
           <button type="button" className="ghost" onClick={() => g.startPlayground()}>Playground</button>
+          <button type="button" className="ghost" onClick={() => g.openHelp()}>How to play</button>
         </div>
-        <details className="howto">
-          <summary>How to play</summary>
-          <p><kbd>←</kbd><kbd>→</kbd> aim the barrel (even below level, to shoot downhill) and <kbd>↑</kbd><kbd>↓</kbd> set power. <kbd>Q</kbd><kbd>E</kbd> switch weapon, <kbd>Space</kbd> fires. <kbd>A</kbd><kbd>D</kbd> switch shaping tool and <kbd>Enter</kbd> shapes the ground; <kbd>Z</kbd><kbd>X</kbd> drive. You can also drag from your tank to aim. The opening tracer round is a free ranging shot: five flags show where your aim and its neighbours would land.</p>
-        </details>
+        <p className="note foot">
+          {rec.played > 0
+            ? `Your record: ${rec.played} played · ${rec.won} won · best shot ${rec.bestShot}`
+            : g.store.helpSeen ? 'Your record starts with your first finished match.' : 'First time here? How to play covers everything in a minute.'}
+        </p>
       </div>
     </div>
   );

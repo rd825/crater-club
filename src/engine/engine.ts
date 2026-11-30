@@ -37,6 +37,9 @@ type Solve = { a: number; p: number; miss: number };
 /** Seconds a zero-gravity guided beam may fly before it burns out: over twice the longest straight
  *  flight across the largest map at beam speed (900 px/s), so only a beam caught orbiting hits it. */
 const BEAM_LIFE = 4;
+/** Seconds a beam needs for the longest direct flight (corner to corner of the largest map is about
+ *  1,700px at 900 px/s, plus slack). Past this it must have missed, and its guidance tightens. */
+const BEAM_DIRECT = 1.2;
 /** Seconds any other shot may stay airborne. Far beyond a real flight (a parachute bomb opened at
  *  the top of the sky drifts down in under 30s); it only ends a shot that would never land. */
 const SHOT_LIFE = 40;
@@ -117,10 +120,10 @@ export class Engine {
   private teamNames(k: number): string { return listNames(this.S.tanks.filter((t) => this.S.teamOf[t.id] === k).map((t) => t.name)); }
 
   // ---- setup (src/b_world.js:324-401) ----
-  private mkTank(id: number, x: number, type: PlayerType, hp: number): Tank {
+  private mkTank(id: number, x: number, type: PlayerType, hp: number, name?: string): Tank {
     const ai = type !== 'human';
     return {
-      id, name: SEATS[id].name, color: SEATS[id].c, x, y: 0, vy: 0, falling: false, afloat: false,
+      id, name: name || SEATS[id].name, color: SEATS[id].c, x, y: 0, vy: 0, falling: false, afloat: false,
       angle: x < this.W / 2 ? 60 : 120, power: 60, weapons: [], sel: 0, fuel: 2, moveLeft: 0, moveDir: 0,
       isAI: ai, level: ai && type !== 'target' ? type : null, hitLast: 0, rangeN: 0, lastFoe: -1,
       hp, dead: false, shield: 0, hiccup: false, rooted: 0, burning: 0, pending: null, recoil: 0, usedShapes: [], fallT: 0,
@@ -169,7 +172,7 @@ export class Engine {
     cfg.players.forEach((p, i) => {
       const x = clamp(100 + (i * (W - 200)) / (n - 1) + this.rand(-18, 18), 60, W - 60);
       flatten(h, x, S.pal.sea || 0, W);
-      S.tanks.push(this.mkTank(i, x, p.type, cfg.health));
+      S.tanks.push(this.mkTank(i, x, p.type, cfg.health, p.name));
       S.scores.push(0); S.shots.push(cfg.volleys); S.traces.push(null); S.marks.push(null);
     });
     S.live = S.tanks.slice();
@@ -417,19 +420,22 @@ export class Engine {
     const g = S;
     if (g.demo) { this.scheduler.set(() => { if (this.S === g) this.newGame(this.demoCfg(), true); }, 2600); return; }
     let order: Tank[], title: string, color = '';
+    // Who won: one tank, a whole team, or nobody (a draw / no survivors).
+    let won = (_t: Tank): boolean => false;
+    const team = (k: number) => (t: Tank): boolean => g.teamOf[t.id] === k;
     if (g.health) {
       order = g.tanks.slice().sort((a, b) => a.dead === b.dead ? (b.hp - a.hp) || (g.scores[b.id] - g.scores[a.id]) : (a.dead ? 1 : 0) - (b.dead ? 1 : 0));
       if (!g.live.length) title = 'Nobody is left standing';
-      else if (g.teams) { const k = g.teamOf[g.live[0].id]; title = this.teamNames(k) + ' win'; color = g.live[0].color; }
-      else { title = g.live[0].name + ' wins'; color = g.live[0].color; }
+      else if (g.teams) { const k = g.teamOf[g.live[0].id]; title = this.teamNames(k) + ' win'; color = g.live[0].color; won = team(k); }
+      else { const w = g.live[0]; title = w.name + ' wins'; color = w.color; won = (t) => t === w; }
     } else {
       order = g.tanks.slice().sort((a, b) => g.scores[b.id] - g.scores[a.id]);
       if (g.teams) {
         const a = this.teamTotal(0), b = this.teamTotal(1);
         if (a === b) title = 'Dead heat';
-        else { const k = a > b ? 0 : 1; title = this.teamNames(k) + ' win ' + Math.max(a, b) + ' to ' + Math.min(a, b); color = g.tanks.find((t) => g.teamOf[t.id] === k)!.color; }
+        else { const k = a > b ? 0 : 1; title = this.teamNames(k) + ' win ' + Math.max(a, b) + ' to ' + Math.min(a, b); color = g.tanks.find((t) => g.teamOf[t.id] === k)!.color; won = team(k); }
       } else if (g.scores[order[0].id] === g.scores[order[1].id]) title = 'Dead heat';
-      else { title = order[0].name + ' wins'; color = order[0].color; }
+      else { const w = order[0]; title = w.name + ' wins'; color = w.color; won = (t) => t === w; }
     }
     const result: GameOverResult = {
       title, color,
@@ -437,7 +443,7 @@ export class Engine {
         name: t.name, color: t.color, isAI: t.isAI,
         sub: (t.isAI ? 'computer' : 'player') + (g.health ? ' · ' + g.scores[t.id] + ' damage dealt' : ''),
         score: g.health ? (t.dead ? 'out' : Math.ceil(t.hp)) : g.scores[t.id],
-        stats: g.stats[t.id],
+        stats: g.stats[t.id], won: won(t), dealt: g.scores[t.id],
       })),
     };
     this.scheduler.set(() => { if (this.S === g) { this.audio.over(!!color); this.ui.onGameOver(result); } }, 900);
@@ -495,7 +501,7 @@ export class Engine {
     if (Array.isArray(d.sources)) S.sources = d.sources as Game['sources'];
     const stats = d.stats as Partial<TankStats>[] | undefined;
     if (Array.isArray(stats) && stats.length === S.stats.length) S.stats = stats.map((s) => ({ ...newStats(), ...s }));
-    S.tanks = savedTanks.map((t, i) => Object.assign(this.mkTank(i, t.x!, cfg.players[i].type, cfg.health), t));
+    S.tanks = savedTanks.map((t, i) => Object.assign(this.mkTank(i, t.x!, cfg.players[i].type, cfg.health, cfg.players[i].name), t));
     S.live = S.tanks.filter((t) => !t.dead);
     S.traces = S.tanks.map(() => null);
     const marks = d.marks as Game['marks'] | undefined;
@@ -504,11 +510,12 @@ export class Engine {
     this.ui.closeOverlays(); this.ui.onBuildCards(); this.startAim();
   }
 
-  playCfg(settings: { players: { type: PlayerType }[]; wind: string; size: string; biome: string; time: string; weather: string }): MatchConfig {
+  playCfg(settings: { players: { type: PlayerType; name?: string }[]; wind: string; size: string; biome: string; time: string; weather: string }): MatchConfig {
     // The playground is always a solo range: exactly one human, the rest stationary targets to
     // practise on — regardless of how many players the menu is set up for.
     const targets = clamp(Math.max(2, settings.players.length - 1), 0, 7);
-    const players = [{ type: 'human' as PlayerType }].concat(Array.from({ length: targets }, () => ({ type: 'target' as PlayerType })));
+    const me = settings.players.find((p) => p.type === 'human');
+    const players: MatchConfig['players'] = [{ type: 'human', name: me?.name }, ...Array.from({ length: targets }, () => ({ type: 'target' as PlayerType }))];
     return { sandbox: true, players, mode: 'volleys', volleys: 99, health: 150, teams: 'ffa', deal: 'random', wind: settings.wind, size: settings.size, biome: settings.biome, time: settings.time, weather: settings.weather };
   }
   demoCfg(): MatchConfig {
@@ -721,7 +728,15 @@ export class Engine {
     // but spike-free turn (the old close-range 90/dist boost made fast beams whip/orbit); assist
     // uses a light, constant nudge that a well-positioned target can still dodge.
     const sp = Math.hypot(p.vx, p.vy) || 1;
-    const turn = p.lock ? Math.min(0.2, 5.6 * DT * (1 + 30 / Math.max(150, dist))) : 2.9 * DT;
+    let turn = p.lock ? Math.min(0.2, 5.6 * DT * (1 + 30 / Math.max(150, dist))) : 2.9 * DT;
+    // A zero-gravity beam that misses its first pass would otherwise circle the target at the
+    // radius this turn rate allows (~130px) and never connect. Once it has flown longer than any
+    // direct shot takes, its turn tightens steadily, so the circle spirals in onto the target. The
+    // ramp is on flight TIME, not distance: a first pass is untouched, and there is no close-range
+    // spike to make a beam whip (see the note above). It only helps a beam land its FIRST hit — one
+    // that has already pierced a tank flies on with ordinary guidance, so the fix doesn't turn every
+    // beam into a chain through the whole field.
+    if (p.lock && p.straight && !p.hitIds?.length) turn = Math.min(0.5, turn * (1 + Math.max(0, (p.flown || 0) - BEAM_DIRECT) * 6));
     const nvx = p.vx + (dx / dist * sp - p.vx) * turn, nvy = p.vy + (dy / dist * sp - p.vy) * turn, ns = Math.hypot(nvx, nvy) || 1;
     p.vx = (nvx / ns) * sp; p.vy = (nvy / ns) * sp;
   }
@@ -1389,7 +1404,7 @@ export class Engine {
     let bore = spec.bore || 0;
     // (A guided beam burns out after BEAM_LIFE — see stepProj — so don't imagine it flying longer.)
     for (let i = 0, n = spec.homing && spec.straight ? BEAM_LIFE * 120 : 2400; i < n; i++) {
-      q.age += DT;
+      q.age += DT; q.flown = (q.flown || 0) + DT; // `flown` drives a beam's late-flight guidance in steer()
       if (q.rolling) { const end = this.rollMove(q); if (!end) continue; return end.dud ? null : end; }
       if (spec.homing) this.steer(q);
       this.fly(q, spec, wind, g);

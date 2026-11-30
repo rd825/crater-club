@@ -3,8 +3,9 @@
 // signals a UI-relevant change, plus the overlay/draft/gameover view state.
 
 import type { DraftView, GameOverResult } from '../engine/types.ts';
+import { EMPTY_RECORD, type Record } from './record.ts';
 
-export type Overlay = 'menu' | 'draft' | 'picker' | 'over' | 'crash' | null;
+export type Overlay = 'menu' | 'draft' | 'picker' | 'over' | 'crash' | 'help' | null;
 
 export class Store {
   version = 0;
@@ -16,6 +17,12 @@ export class Store {
   hasResume = false;
   /** Message of the error that stopped play (shown by the crash overlay). */
   crash: string | null = null;
+  /** Lifetime tally of finished matches, shown on the setup screen. */
+  record: Record = { ...EMPTY_RECORD };
+  /** The player has opened How to play at least once (until then the setup screen points at it). */
+  helpSeen = false;
+  /** The Glow effect can run in this browser (needs WebGL). */
+  glowOk = true;
 
   private listeners = new Set<() => void>();
 
