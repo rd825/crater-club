@@ -152,6 +152,14 @@ export interface Projectile extends WeaponSpec {
   erupt?: boolean; // boring missile: burrowed, now surging back up to the surface
   startX?: number; // launch x, for travel-distance limits
   zaps?: number; // Spin Lasers: how many laser hits it has fired (capped)
+  /** Guided rounds: id of the rival this shot was aimed at (see Engine.aimedRival); guidance steers
+   *  for it rather than for whoever is nearest. */
+  tgt?: number;
+  /** Bombardment missiles: the x to tip over and dive straight down at (cleared once it has). */
+  diveX?: number;
+  /** Rebound Lasers: the last vertex of the drawn beam (cosmetic). */
+  bx?: number;
+  by?: number;
 }
 
 export interface Boom {
@@ -195,6 +203,8 @@ export interface Bolt {
   t: number;
   c: string;
   straight?: boolean;
+  /** Fades over most of a second instead of a blink (a laser's path, so the whole zig-zag shows). */
+  slow?: boolean;
 }
 export interface Hole {
   x: number;

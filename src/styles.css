@@ -189,16 +189,24 @@ button:focus-visible, .chip:focus-visible { outline-offset: 2px; }
 .arsenal .step { width: 30px; padding: 0; font-size: 20px; line-height: 1; flex: none; }
 .weapon-now {
   flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; padding: 0 12px;
+  container-type: inline-size; overflow: hidden;
   background: color-mix(in srgb, var(--accent) 12%, var(--panel-2));
   border: 1px solid color-mix(in srgb, var(--accent) 45%, #fff0);
 }
 .weapon-now:disabled { opacity: .6; }
 .weapon-now img { flex: none; }
-.wn-text { display: flex; align-items: baseline; gap: 9px; min-width: 0; flex: 1 1 auto; }
-.wn-name { font-weight: 800; font-size: 14px; color: var(--text); white-space: nowrap; flex: none; }
-.wn-desc { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* The name always wins the space: the description gives way first, then the count (see the
+   container rules below), and only then does the name itself get an ellipsis. Nothing overlaps. */
+.wn-text { display: flex; align-items: baseline; gap: 9px; min-width: 0; flex: 1 1 auto; overflow: hidden; }
+.wn-name { font-weight: 800; font-size: 14px; color: var(--text); white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wn-desc { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 9999 auto; }
 .wn-chg { margin-left: auto; font-size: 11px; color: var(--accent); font-weight: 700; white-space: nowrap; flex: none; }
-.newmap { font-size: 13px; padding: 0 13px; flex: none; white-space: nowrap; }
+@container (max-width: 300px) { .wn-chg.long { display: none; } }
+@container (max-width: 210px) { .wn-chg { display: none; } }
+/* New map: a small icon button beside the weapon tile (the label is its tooltip), so it never
+   squeezes the weapon's name off the tile */
+.newmap { width: 32px; padding: 0; flex: none; font-size: 16px; line-height: 1; color: var(--muted); }
+.newmap:hover:not(:disabled) { color: var(--text); }
 
 .tray {
   position: absolute; left: 0; bottom: calc(100% + 12px); z-index: 4;
@@ -241,6 +249,9 @@ button:focus-visible, .chip:focus-visible { outline-offset: 2px; }
 .fire:hover:not(:disabled) { filter: brightness(1.05); box-shadow: 0 8px 24px -8px var(--accent-2), inset 0 1px 0 #fff8, inset 0 -2px 0 #0003; }
 .fire:active:not(:disabled) { transform: translateY(1px); box-shadow: 0 3px 10px -6px var(--accent-2), inset 0 1px 0 #fff6; }
 .fire:disabled { opacity: .4; }
+/* With Confirm shots on, the label flips between Fire and the wider Confirm: hold the button at
+   the wider size, or arming a shot could push the rail onto a second line and resize the field. */
+.dock .fire.two { min-width: 136px; }
 .fire.armed {
   color: #fff;
   background: linear-gradient(180deg, color-mix(in srgb, var(--armed) 85%, #fff), color-mix(in srgb, var(--armed) 85%, #000));
@@ -253,7 +264,9 @@ button:focus-visible, .chip:focus-visible { outline-offset: 2px; }
   background: #ffffff38; border: 1px solid #0000001f;
 }
 .fire.armed .firekey { color: #fff; background: #ffffff2e; border-color: #ffffff3a; }
-.cancel { font-size: 12px; padding: 0 12px; }
+/* Cancel floats above Fire. In the rail's flow it widened the row whenever a shot was armed, which
+   could wrap the rail onto a second line and resize the whole field for that one moment. */
+.cancel { position: absolute; right: 0; bottom: calc(100% + 14px); z-index: 4; height: 30px; font-size: 12px; padding: 0 14px; white-space: nowrap; box-shadow: 0 8px 22px -10px #000; }
 
 /* Narrower windows: tools go icon-only first, then the weapon's description drops, and only then
    does the rail wrap to a second line. */
@@ -311,6 +324,7 @@ button:focus-visible, .chip:focus-visible { outline-offset: 2px; }
   .act { flex: none; align-self: center; }
   .fire { min-width: 84px; height: 34px; padding: 0 14px; flex-direction: row; font-size: 16px; }
   .firekey { display: none; }
+  .dock .fire.two { min-width: 112px; }
   .tray { max-height: 62vh; }
   .prole, .pscore .unit { display: none; }
   .pcard { padding: 3px 8px; min-width: 0; }
@@ -520,6 +534,8 @@ kbd { background: var(--panel-2); border: 1px solid var(--line-2); border-bottom
 /* Touch / stylus: comfortable ~44px hit targets. */
 @media (pointer: coarse) {
   .dock .row > button, .toolrow button, .slide button, .barbtns button { height: 44px; }
+  .newmap { min-width: 44px; }
+  .cancel { height: 40px; }
   .drive .row button, .toolrow button, .slide button { min-width: 44px; }
   input[type='range'] { height: 32px; }
 }

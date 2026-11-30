@@ -314,6 +314,55 @@ test('the battlefield takes most of the window, with the controls on one rail be
   expect(cap.errors).toEqual([]);
 });
 
+test('the rail never steals the keyboard or moves the field: click then Space, and arming a shot', async ({ page }) => {
+  const cap = captureErrors(page);
+  await boot(page);
+  await page.evaluate(() => { const g = (window as any).__crater; g.settings = { ...g.settings, confirm: 'on' }; });
+  await startMatch(page, { players: [{ type: 'human' }, { type: 'regular' }], volleys: 5, size: 'medium', seed: 12, tracer: 'off' });
+  await page.waitForFunction(() => (window as any).__crater.engine.canHuman());
+  const angle = () => page.evaluate(() => (window as any).__crater.engine.cur().angle);
+
+  // a mouse click on a rail control hands focus back to the page, so the arrows still aim
+  const a0 = await angle();
+  await page.getByRole('button', { name: 'Rotate barrel left' }).click();
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  await page.keyboard.press('ArrowLeft');
+  expect(await angle()).toBe(a0 + 2);
+  await page.getByRole('slider', { name: 'Shot power' }).click();
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+
+  // Space arms, Space again fires; arming must not resize the field, at any window width
+  const lay = () => page.evaluate(() => { const f = document.getElementById('field')!.getBoundingClientRect(), d = document.querySelector('.dock')!.getBoundingClientRect(); return [Math.round(f.width), Math.round(f.height), Math.round(d.height)].join('x'); });
+  for (let w = 900; w <= 1300; w += 40) {
+    await page.setViewportSize({ width: w, height: 700 });
+    let before = await lay();
+    for (let i = 0; i < 20; i++) { await page.waitForTimeout(60); const now = await lay(); if (now === before) break; before = now; } // let the resize settle
+    await page.keyboard.press('Space');
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    expect(await lay(), `armed at ${w}px`).toBe(before);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeHidden();
+  }
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Space');
+  expect(await page.evaluate(() => (window as any).__crater.engine.S.phase)).toBe('flight');
+
+  // the playground's loaded-weapon tile never overlaps its "Browse all" hint
+  await page.evaluate(() => { const g = (window as any).__crater; g.startPlayground(); g.store.overlay = null; g.store.bump(); });
+  for (const w of [1500, 1250, 1100, 1000, 520, 400]) {
+    await page.setViewportSize({ width: w, height: 700 });
+    await page.waitForTimeout(150);
+    const clash = await page.evaluate(() => {
+      const box = (s: string) => { const e = document.querySelector(s); const r = e && getComputedStyle(e).display !== 'none' ? e.getBoundingClientRect() : null; return r && r.width ? r : null; };
+      const n = box('.wn-name'), c = box('.wn-chg'), t = box('.weapon-now')!;
+      return (!!n && !!c && n.right > c.left + 0.5) || (!!c && c.right > t.right + 0.5);
+    });
+    expect(clash, `weapon tile at ${w}px`).toBe(false);
+  }
+  await expect(page.getByRole('button', { name: 'New map' })).toBeVisible();
+  expect(cap.errors).toEqual([]);
+});
+
 test('the music track is served with the game, small enough to cache for offline play', async ({ page }) => {
   const res = await page.request.get('/music/this-is-war.mp3');
   expect(res.ok()).toBe(true);

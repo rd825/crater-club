@@ -101,7 +101,9 @@ tests/
   weapon's spec: black holes fly a swirling disc; saws, the Frog, the Battery and the Phantom keep
   their own shape; anything else that bounces/rolls/skips flies a dark iron cannonball; everything
   else flies the same rocket. Beams, worms and the Sticks & Stones boulder are drawn by `draw.ts`
-  itself. Don't go back to one bespoke icon per weapon.
+  itself. Don't go back to one bespoke icon per weapon. The cannonball is painted, not a
+  silhouette: `weapon-art.ts` draws a turning iron surface (with a band in the tank's colour) and
+  lays fixed lighting over it (`ballShade()`). The Battery tumbles as it flies.
 - **Map codes:** the controller always picks the seed (`seedFromCode` of a typed or random code) and
   stores the code in `cfg.code`, so a result can be shared and replayed. Game N of a series uses
   `CODE-N`.
@@ -109,11 +111,29 @@ tests/
   box that fits the stage (never `width:100%` + CSS max-height: that squashed the picture). The
   scoreboard floats inside that box; all controls are one rail (`.dock`, ~78px) below it, with the
   hand in a tray or, when `store.roomy`, a row of chips. `tests/e2e/ui.spec.ts` asserts the field
-  takes over 85% of a 2000×1054 window. `Renderer.plates` tells the canvas what the name-plates
+  takes over 85% of a 2000×1054 window. Nothing on the rail may change its width mid-turn (that
+  re-wraps the rail and resizes the field): Cancel floats above Fire, and Fire holds the width of
+  "Confirm" while Confirm shots is on. A mouse click on the rail hands focus back to the page so
+  Space and the arrows keep working. `Renderer.plates` tells the canvas what the name-plates
   cover so the aim readout, pennant and banner stay clear.
 - **Balance by measurement:** weapon damage is tuned so measured damage per shot tracks `rating`
   (`npm run balance`; `BALANCE_IDS=a,b BALANCE_SEEDS=15` for a subset). Re-measure before and after
   changing a weapon; `docs/weapon-balance-baseline.md` has the first full run and the rebalance.
+- **Guided shots go where they were aimed:** `launch()` gives every homing round a `tgt`: the
+  rival its *unguided* flight would pass closest to (`aimedRival()`, no RNG). `steer()` flies for
+  that tank and falls back to the nearest rival only once it is out (or a ghost beam has already
+  gone through it). Don't go back to "nearest rival each tick": a shot lobbed over a near tank at
+  a far one got dragged down onto the near one. `simShot()` goes through `launch()` too, so the AI
+  aims with the same target. `tests/unit/targeting.test.ts` covers it.
+- **Rebound Lasers are real beams** (`laser: true`): three straight 900 px/s beams that mirror off
+  terrain, walls and ceiling with nothing lost (`rebound()`), drawn as a lingering zig-zag
+  (`laserLeg()`, `Bolt.slow`). A laser has no gravity to bring it down, so it burns out at
+  `BEAM_LIFE` like the guided beams.
+- **Bombardment dives:** each follow-up missile is launched on a solved arc (gravity + wind) to a
+  point above the first strike and then drops straight down (`diveX`), so all six land within a
+  few px of it whatever the crater there looks like by then.
+- **Danger Rope / Magnablobs need a hit:** they only catch a rival within `p.r + SNARE_REACH` of
+  where they land, not the nearest rival anywhere on the map.
 - **Lock-on beams must connect:** a zero-gravity guided beam (Turbo Cannon, Neutron Beam) that
   misses its first pass used to orbit its target forever. `steer()` now tightens such a beam's turn
   once it has flown longer than any direct shot (`BEAM_DIRECT`), until its first hit; `stepProj`

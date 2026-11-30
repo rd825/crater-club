@@ -271,3 +271,24 @@ way (15 seeds, 60 shots each). Shell is the unchanged reference.
 
 Why the pull weapons were weak: the hole eats a pit about 60px deep, tanks dragged in fell to the
 bottom, and the final blast went off at the rim, where its damage had mostly fallen away.
+
+## Targeting changes, 2026-11-30
+
+Guided rounds now fly for the rival they were aimed at instead of whoever is nearest at each
+instant; Bombardment's six missiles land on the first strike; Rebound Lasers became three straight
+mirror-bouncing beams (and lost the free lightning bolt at every bounce); Danger Rope and Magnablobs
+only catch a rival their blast reaches. Measured the same way (15 seeds, 60 shots each).
+
+| Weapon | Rating | Before | Mechanics only | After retune | What changed |
+|---|---:|---:|---:|---:|---|
+| Homer | 3.8 | 17.7 | 22.5 | 22.5 | aimed-target guidance; damage left alone |
+| Icicles | 3.3 | 17.4 | 23.9 | 15.7 | more blades reach the same tank; damage 6 to 4 |
+| Mineshaft | 3.5 | 19.8 | 23.1 | 23.1 | none |
+| Howitzer | 3.6 | 22.3 | 25.1 | 23.2 | damage 26 to 24 |
+| Turbo Cannon | 3.7 | 22.5 | 22.5 | 22.5 | none |
+| Neutron Beam | 3.9 | 38.0 | 39.0 | 39.0 | none |
+| Upheaval | 3.5 | 36.0 | 36.4 | 36.4 | none |
+| Bombardment | 3.8 | 14.1 | 41.4 | 23.7 | every missile now lands on the strike; damage 14 to 8, no boring |
+| Rebound Lasers | 3.1 | 19.1 | 11.2 | 17.5 | three beams of 19 (radius 24), four reflections each |
+| Danger Rope | 3.3 | 7.2 | 7.3 | 7.3 | none (its pull is utility the measure can't see) |
+| Magnablobs | 3.0 | 3.7 | 3.9 | 3.9 | none |

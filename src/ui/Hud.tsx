@@ -134,7 +134,12 @@ export function Console(): React.JSX.Element | null {
   const handRow = g.store.roomy && !S.sandbox && S.phase !== 'over' && S.per <= 12;
 
   return (
-    <section className="dock" aria-label="Controls" ref={rail}>
+    <section className="dock" aria-label="Controls" ref={rail}
+      onPointerDownCapture={(e) => { touch.current = e.pointerType !== 'mouse'; }}
+      // A mouse press on the rail must not keep the keyboard: a focused button swallows Space and
+      // the arrows (they'd press the button or drag the slider instead of aiming and firing), so
+      // hand focus back to the page. Keyboard presses (detail 0) and touch keep their focus.
+      onClick={(e) => { if (e.detail > 0 && !touch.current && rail.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur(); }}>
       {handRow && (
         <div className="handrow" role="listbox" aria-label={`${t.name}'s weapons`}>
           {tracer
@@ -162,12 +167,11 @@ export function Console(): React.JSX.Element | null {
             <button key={k} type="button" disabled={!canShape || (!S.sandbox && t.usedShapes.includes(k))}
               className={[g.selTool === k ? 'sel' : '', pending === k ? 'pending' : ''].filter(Boolean).join(' ')} aria-pressed={g.selTool === k}
               title={SHAPES[k as keyof typeof SHAPES].desc} aria-label={SHAPES[k as keyof typeof SHAPES].name}
-              onPointerDown={(e) => { touch.current = e.pointerType !== 'mouse'; }}
               onKeyDown={() => { touch.current = false; }}
               onClick={() => (touch.current ? g.tapTool(k) : g.shapeNow(k))}
               onPointerEnter={(e) => { if (e.pointerType === 'mouse') g.hoverTool(k); }}
               onPointerLeave={(e) => { if (e.pointerType === 'mouse') g.hoverTool(null); }}
-              onFocus={() => g.hoverTool(k)} onBlur={() => g.hoverTool(null)}>
+              onFocus={() => g.hoverTool(k)} onBlur={(e) => { if (!e.currentTarget.matches(':hover')) g.hoverTool(null); }}>
               <img src={iconSrc(k)} alt="" width={18} height={18} />
               <span>{SHAPES[k as keyof typeof SHAPES].name}</span>
             </button>
@@ -188,10 +192,10 @@ export function Console(): React.JSX.Element | null {
             onClick={() => (S.sandbox ? g.openPicker() : setTray((v) => !v))}>
             <img src={iconSrc(tracer ? 'tracer' : selId || 'shell')} alt="" width={22} height={22} />
             <span className="wn-text"><span className="wn-name">{loaded}</span><span className="wn-desc">{loadedDesc}</span></span>
-            {!tracer && hand > 0 && <span className="wn-chg">{S.sandbox ? `Browse all ${hand}` : `${t.sel + 1} of ${hand}`}</span>}
+            {!tracer && hand > 0 && <span className={'wn-chg' + (S.sandbox ? ' long' : '')}>{S.sandbox ? `Browse all ${hand}` : `${t.sel + 1} of ${hand}`}</span>}
           </button>
           <button type="button" className="step" aria-label="Next weapon" disabled={!canPick || hand < 2} onClick={() => g.cycle(1)}>›</button>
-          {S.sandbox && <button type="button" className="newmap" onClick={() => g.newMap()}>New map</button>}
+          {S.sandbox && <button type="button" className="newmap" aria-label="New map" title="New map" onClick={() => g.newMap()}>↻</button>}
         </div>
         {tray && canPick && !S.sandbox && (
           <div className="tray" role="listbox" aria-label={`${t.name}'s weapons`}>
@@ -228,7 +232,7 @@ export function Console(): React.JSX.Element | null {
 
       <div className="act">
         {g.engine.isArmed() && <button type="button" className="cancel" onClick={() => g.unarm()}>Cancel</button>}
-        <button type="button" className={'fire' + (g.engine.isArmed() ? ' armed' : '')} disabled={!mine} onClick={() => g.pressFire()}>
+        <button type="button" className={'fire' + (g.engine.isArmed() ? ' armed' : '') + (g.settings.confirm !== 'off' ? ' two' : '')} disabled={!mine} onClick={() => g.pressFire()}>
           <span>{g.engine.isArmed() ? 'Confirm' : 'Fire'}</span>
           {mine && <span className="firekey" aria-hidden="true">Space</span>}
         </button>

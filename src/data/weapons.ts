@@ -84,6 +84,7 @@ export interface WeaponSpec {
   rollpow?: boolean; // roller whose damage scales with how far it rolls (builds momentum down hills)
   battery?: boolean; // drops a lightning bolt at every bounce
   zap?: boolean; // leaves lightning bolts as it skips / bounces
+  laser?: boolean; // a true mirror bounce: no gravity hop, nothing lost off terrain, walls or ceiling
   grind?: boolean; // a surface disc that grinds THROUGH tanks instead of stopping (Flywheel)
   warp?: boolean; // warheads wrap around the left/right screen edges (Warp Missiles)
   beam?: boolean; // draw the flight path as a glowing energy beam on impact
@@ -119,7 +120,7 @@ export const WEAPONS: Record<string, Weapon> = {
   fountain: { name: 'Fountain', desc: 'Bursts on impact and throws eight bomblets back into the air.', rating: 3.2, spec: { r: 26, dmg: 9, kind: 'fountain', danger: 140 } },
   cracker: { name: 'Firecracker', desc: 'Seven blasts march forward from where it lands, cutting a trench.', rating: 3.2, spec: { r: 30, dmg: 12, kind: 'cracker', danger: 110 } },
   needle: { name: 'Needle', desc: 'Punches through thin cover. Tiny blast, heavy damage on a direct hit.', rating: 3, spec: { r: 14, dmg: 58, bore: 36, boreR: 3 } },
-  homer: { name: 'Homer', desc: 'Curves toward the nearest rival on the way down.', rating: 3.8, spec: { r: 38, dmg: 24, homing: true } },
+  homer: { name: 'Homer', desc: 'Curves toward the rival you aimed at on the way down.', rating: 3.8, spec: { r: 38, dmg: 24, homing: true } },
   sauce: { name: 'Hot Sauce', desc: 'Splashes real lava that runs downhill and pools. A tank that ends its turn in lava burns.', rating: 3.2, spec: { r: 30, dmg: 16, kind: 'sauce', danger: 90 } },
   rail: { name: 'Rail Slug', desc: 'Flies dead straight and tears through any terrain in its path until it reaches a tank or flies off the map.', rating: 3, spec: { r: 30, dmg: 34, straight: true, bore: 100000, boreR: 6 } },
   skipper: { name: 'Skipper', desc: 'Skips three times, chipping the ground at each touch, then goes off.', rating: 3, spec: { r: 50, dmg: 30, skip: 3 } },
@@ -171,7 +172,7 @@ export const WEAPONS: Record<string, Weapon> = {
   warpmissiles: { name: 'Warp Missiles', desc: 'Warheads that wrap around the edges of the map for a shot from the blind side.', rating: 3.4, spec: { r: 34, dmg: 22, warp: true }, fan: [-4, 4] },
   ricochetrifle: { name: 'Ricochet Rifle', desc: 'A zero-gravity sniper round that ricochets off every surface it meets.', rating: 3.2, spec: { r: 26, dmg: 26, straight: true, walls: true, skip: 6 } },
   flywheel: { name: 'Flywheel', desc: 'A heavy disc that grinds straight through tanks and terrain alike.', rating: 3.5, spec: { r: 38, dmg: 24, kind: 'saw', grind: true } },
-  icicles: { name: 'Icicles', desc: 'A fan of ice blades that curve in and slice toward the nearest rival.', rating: 3.3, spec: { r: 20, dmg: 6, homing: true }, fan: [-8, -4, 0, 4, 8] },
+  icicles: { name: 'Icicles', desc: 'A fan of ice blades that curve in and slice toward the rival you aimed at.', rating: 3.3, spec: { r: 20, dmg: 4, homing: true }, fan: [-8, -4, 0, 4, 8] },
 
   // Terrain build — raise cover
   rampart: { name: 'Rampart', desc: 'Raise a wall, climb it, and fire a shell from the high ground in one move.', rating: 3, spec: { r: 44, dmg: 26, wall: true } },
@@ -196,14 +197,14 @@ export const WEAPONS: Record<string, Weapon> = {
   purge: { name: 'Barrier-Be-Gone', desc: 'Pops the shield of every rival in the blast and sets them alight: they burn for two turns unless rain puts it out.', rating: 3.2, spec: { r: 30, dmg: 14, kind: 'elem', el: 'purge' } },
 
   // Status & control
-  magnablobs: { name: 'Magnablobs', desc: 'Magnetized goo glues the nearest rival in place — it can’t drive next turn.', rating: 3, spec: { r: 26, dmg: 10, kind: 'glue', danger: 60 } },
+  magnablobs: { name: 'Magnablobs', desc: 'Magnetized goo glues the rival it lands on in place — it can’t drive next turn.', rating: 3, spec: { r: 26, dmg: 10, kind: 'glue', danger: 60 } },
   magmamortar: { name: 'Magma Mortar', desc: 'A salvo of three molten shells that burst where they land and scatter real lava across a wide stretch — linger in it and burn.', rating: 3.3, spec: { r: 20, dmg: 12, kind: 'sauce', danger: 110 }, pellets: 3 },
-  dangerrope: { name: 'Danger Rope', desc: 'An electrified rope lassos the nearest rival and drags it toward you.', rating: 3.3, spec: { r: 24, dmg: 16, kind: 'shove', sh: 'rope' } },
+  dangerrope: { name: 'Danger Rope', desc: 'An electrified rope lassos the rival it lands on and drags it toward you.', rating: 3.3, spec: { r: 24, dmg: 16, kind: 'shove', sh: 'rope' } },
 
   // Auto-target energy (easy to aim)
-  turbocannon: { name: 'Turbo Cannon', desc: 'Three fast energy bolts in quick succession; each auto-centres on the nearest rival and phases through any hill in the way.', rating: 3.7, spec: { r: 20, dmg: 6, straight: true, homing: true, lock: true, ghost: true, beam: true }, repeat: 3, gap: 0.14, jitter: 0 },
+  turbocannon: { name: 'Turbo Cannon', desc: 'Three fast energy bolts in quick succession; each auto-centres on the rival you aimed at and phases through any hill in the way.', rating: 3.7, spec: { r: 20, dmg: 6, straight: true, homing: true, lock: true, ghost: true, beam: true }, repeat: 3, gap: 0.14, jitter: 0 },
   neutron: { name: 'Neutron Beam', desc: 'An unstoppable beam that locks a rival and pierces every tank and hill between.', rating: 3.9, spec: { r: 24, dmg: 30, straight: true, ghost: true, homing: true, lock: true, beam: true } },
-  howitzer: { name: 'Howitzer', desc: 'A cannon-launched guided shell with pinpoint accuracy that digs in before it blows.', rating: 3.6, spec: { r: 40, dmg: 26, homing: true, lock: true, pierce: true, beam: true } },
+  howitzer: { name: 'Howitzer', desc: 'A cannon-launched guided shell with pinpoint accuracy that digs in before it blows.', rating: 3.6, spec: { r: 40, dmg: 24, homing: true, lock: true, pierce: true, beam: true } },
   displacer: { name: 'Displacer Beam', desc: 'A wide beam that phases through dirt but shoves every tank it touches back.', rating: 3.2, spec: { r: 24, dmg: 10, straight: true, bore: 100000, boreR: 5, kind: 'shove', sh: 'push', beam: true } },
   upheaval: { name: 'Upheaval', desc: 'Rise up out of cover, then fire a charged beam into the sky that falls onto a rival.', rating: 3.5, spec: { r: 34, dmg: 24, homing: true, lock: true, ghost: true, rise: true, beam: true } },
   spinlasers: { name: 'Spin Lasers', desc: 'Bouncing robotic spheres that laser a rival the instant they come into sight.', rating: 3.4, spec: { r: 22, dmg: 10, kind: 'spinlaser', walls: true, danger: 80 } },
@@ -211,7 +212,7 @@ export const WEAPONS: Record<string, Weapon> = {
   // Bounce & ricochet
   zapstix: { name: 'Zap Stix', desc: 'A skipping bolt that skips, seeks, and zaps whatever it passes.', rating: 3.2, spec: { r: 24, dmg: 16, skip: 3, zap: true } },
   sparkatron: { name: 'Sparkatron', desc: 'A weaponized gyroscope that sparks and ricochets off every surface.', rating: 3.1, spec: { r: 26, dmg: 16, walls: true, skip: 2, zap: true } },
-  rebound: { name: 'Rebound Lasers', desc: 'Bouncy laser beams that reflect off terrain, walls, and ceiling.', rating: 3.1, spec: { r: 22, dmg: 14, walls: true, bounce: 3, zap: true, danger: 80 } },
+  rebound: { name: 'Rebound Lasers', desc: 'Three laser beams that fly dead straight and mirror off terrain, walls and ceiling, scorching every surface they touch.', rating: 3.1, spec: { r: 24, dmg: 19, straight: true, beam: true, laser: true, walls: true, bounce: 4, danger: 80 }, fan: [-6, 0, 6] },
   battery: { name: 'Battery', desc: 'A bouncing rechargeable cell that throws lightning and fire at every hop.', rating: 3.4, spec: { r: 28, dmg: 16, bounce: 3, grow: 4, battery: true, danger: 90 } },
 
   // Underground worms
@@ -222,7 +223,7 @@ export const WEAPONS: Record<string, Weapon> = {
   // Multi-projectile formations
   nailgun: { name: 'Nail Gun', desc: 'A barrage of steel beams that pierce straight through terrain and tanks.', rating: 3.4, spec: { r: 18, dmg: 20, straight: true, bore: 120, boreR: 3 }, fan: [-5, -2.5, 0, 2.5, 5] },
   flyingwall: { name: 'Flying Wall', desc: 'An expanding line of shells that fly out in formation.', rating: 3.3, spec: { r: 28, dmg: 14, straight: true, line: 5, danger: 90 } },
-  bombardment: { name: 'Bombardment', desc: 'Calls down a volley of cruise missiles from every corner of the sky.', rating: 3.8, spec: { r: 30, dmg: 14, kind: 'bombard', danger: 160 } },
+  bombardment: { name: 'Bombardment', desc: 'Calls down a volley of cruise missiles from every corner of the sky.', rating: 3.8, spec: { r: 30, dmg: 8, kind: 'bombard', danger: 160 } },
   sixshooter: { name: 'Six Shooter', desc: 'Rapid-fire trick bullets that skip once and explode on the second impact.', rating: 3.2, spec: { r: 26, dmg: 14, skip: 1 }, repeat: 6, gap: 0.12, jitter: 1.5 },
   sticksstones: { name: 'Sticks & Stones', desc: 'Flings three heavy boulders that tumble downhill and crush what they roll over.', rating: 3.3, spec: { r: 34, dmg: 8, roll: true, tint: '#b2855a' }, pellets: 3 },
 
