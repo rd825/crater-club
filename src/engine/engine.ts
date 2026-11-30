@@ -968,6 +968,9 @@ export class Engine {
     switch (p.kind) {
       case 'drill':
         if (wet) { boom(); break; }
+        // A real blast where it lands (without it the weapon barely scratched a tank standing on the
+        // surface), then the shaft, then the cave.
+        this.explode(x, y, Math.round(p.r * 0.75), p.dmg, o);
         for (let i = 0; i < 14; i++) this.after(i * 0.07, () => this.explode(x, y + i * 15, 11, 5, o));
         this.after(14 * 0.07 + 0.12, () => this.explode(x, Math.min(H - 30, y + 14 * 15), p.r, p.dmg, o));
         break;
@@ -1693,12 +1696,27 @@ export class Engine {
         hl.t += DT;
         if (S.tickN % 6 === 0) this.carve(hl.x, hl.y, 14 + hl.t * 23, 0);
         for (const k of S.live) { const dx = hl.x - k.x; if (Math.abs(dx) < 240 && Math.abs(dx) > 12 && !this.isBuried(k)) { k.moveDir = Math.sign(dx); k.moveLeft = Math.max(k.moveLeft, clamp((240 - Math.abs(dx)) / 28, 1.5, 9)); S.traces[k.id] = null; } } // haul them to the middle so the pop connects
+        // A beat after it opens, the hole hauls every tank in reach off its feet and through the air
+        // toward the centre, so they are in the pit for the final pop. (Dragging them along the
+        // ground alone left most of them stuck behind the first bump.)
+        if (hl.t >= 0.3) {
+          const pulled = hl.pulled || (hl.pulled = []);
+          for (const k of S.live) {
+            const dx = hl.x - k.x;
+            if (pulled.includes(k.id) || Math.abs(dx) >= 240 || Math.abs(dx) <= 12 || this.isBuried(k)) continue;
+            pulled.push(k.id);
+            this.launchTank(k, -250, clamp(dx / 0.75, -300, 300), hl.owner);
+          }
+        }
         if (S.tickN % 3 === 0 && S.parts.length < 480) { const a = this.rand(0, 6.28), d = this.rand(40, 130); S.parts.push(this.allocPart(hl.x + Math.cos(a) * d, hl.y + Math.sin(a) * d, -Math.cos(a) * d * 2.2, -Math.sin(a) * d * 2.2 - 120, 0.42, '#c4a1ff', 2.5, false)); }
       }
       const done = S.holes.filter((hl) => hl.t >= 2);
       if (done.length) {
         S.holes = S.holes.filter((hl) => hl.t < 2);
-        for (const hl of done) this.explode(hl.x, hl.y, hl.r, hl.dmg, hl.owner);
+        // The pop goes off down in the pit the hole has eaten (about 60px deep by now), where the
+        // tanks it hauled in have fallen. At the rim, where it used to be, it barely reached them.
+        // No extra carving: the pit is already dug.
+        for (const hl of done) this.explode(hl.x, hl.y + 44, hl.r, hl.dmg, hl.owner, true);
         for (const k of S.tanks) k.rangeN = 0;
       }
     }

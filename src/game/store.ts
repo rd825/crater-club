@@ -23,6 +23,9 @@ export class Store {
   series: Series | null = null;
   /** The player has opened How to play at least once (until then the setup screen points at it). */
   helpSeen = false;
+  /** The window has height to spare under a full-width field, so the rail can show the whole
+   *  hand as a row of chips instead of keeping it in the tray. */
+  roomy = false;
   /** The Glow effect can run in this browser (needs WebGL). */
   glowOk = true;
 

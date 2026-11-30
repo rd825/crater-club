@@ -3,6 +3,11 @@ import { FAST, captureErrors } from './helpers.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+// These specs run the game flat out under the FAST time-warp, so their run time is almost all
+// canvas painting, done on the CPU in headless Chromium. The field now fills the window, so a small
+// window at half device scale keeps it cheap to paint.
+test.use({ viewport: { width: 800, height: 480 }, deviceScaleFactor: 0.5 });
+
 test('every weapon fires in the playground', async ({ page }) => {
   await page.addInitScript(FAST);
   const cap = captureErrors(page);

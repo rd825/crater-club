@@ -22,6 +22,7 @@ export interface MatchConfigLike {
   players: { type: string }[];
   mode?: string; volleys?: number; health?: number; teams?: string; deal?: string;
   wind?: string; size?: string; biome?: string; time?: string; weather?: string; seed?: number;
+  tracer?: string; timer?: number;
 }
 
 /** Start a match directly through the exposed controller with a fixed config. */

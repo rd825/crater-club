@@ -203,6 +203,8 @@ export interface Hole {
   owner: number;
   r: number;
   dmg: number;
+  /** Tanks this hole has already hauled off their feet (each is thrown toward it once). */
+  pulled?: number[];
 }
 export interface Bomb {
   x: number;

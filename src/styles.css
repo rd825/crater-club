@@ -27,7 +27,7 @@ html, body, #root { height: 100%; margin: 0; }
 /* dvh tracks a phone's collapsing browser bars, so the dock is never pushed under them */
 @supports (height: 100dvh) { html, body, #root { height: 100dvh; } }
 /* Settings → Text size: Large scales the interface chrome (not the field itself) */
-.big-text .bar, .big-text .dock, .big-text .sheet { zoom: 1.16; }
+.big-text .seats, .big-text .meta, .big-text .barbtns, .big-text .dock, .big-text .sheet { zoom: 1.16; }
 body {
   background:
     radial-gradient(130% 90% at 50% -10%, #171a2a 0%, var(--bg-2) 42%, var(--bg) 100%);
@@ -39,16 +39,9 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* honor the notch / rounded-corner safe areas (index.html sets viewport-fit=cover) */
-.app {
-  display: flex; flex-direction: column; height: 100%; gap: 8px;
-  padding:
-    max(8px, env(safe-area-inset-top))
-    max(10px, env(safe-area-inset-right))
-    max(8px, env(safe-area-inset-bottom))
-    max(10px, env(safe-area-inset-left));
-}
-
+/* The field runs edge to edge; the scoreboard and the rail keep clear of the notch / rounded
+   corners themselves (index.html sets viewport-fit=cover). */
+.app { display: flex; flex-direction: column; height: 100%; }
 /* keyboard focus is always visible, even where the design leans on hover */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
 /* a dialog takes focus itself when it opens (so Tab starts inside it); that needs no ring */
@@ -57,109 +50,128 @@ body {
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 button:focus-visible, .chip:focus-visible { outline-offset: 2px; }
 
-/* ============================ scoreboard ============================ */
-.bar { display: flex; gap: 12px; align-items: stretch; flex-wrap: wrap; }
-.seats { display: flex; gap: 8px; flex: 1 1 auto; flex-wrap: wrap; min-width: 0; }
+/* ============================ scoreboard ============================
+   Floats over the sky at the top of the field so the field itself can run edge to edge. It is
+   glass, not a bar: small plates with the sky showing between them. No backdrop blur on purpose —
+   the canvas underneath repaints every frame, and a blur would be re-rasterised with it. */
+.bar {
+  position: absolute; inset: 0 0 auto 0; z-index: 2;
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
+  pointer-events: none; /* a drag-to-aim passes through to the field; only Menu is clickable */
+}
+.seats { display: flex; gap: 6px; flex: 0 1 auto; flex-wrap: wrap; min-width: 0; max-width: calc(100% - 250px); }
 
-/* Each crew gets an illuminated name-plate that owns its seat colour. */
+/* Each crew's name-plate owns its seat colour. */
 .pcard {
   --c: #888;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas: "id score" "role score" "hp hp";
   align-items: center;
-  column-gap: 12px; row-gap: 1px;
-  background:
-    linear-gradient(180deg, var(--sheen), #0000 36%),
-    color-mix(in srgb, var(--c) 9%, var(--panel));
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  padding: 7px 12px; min-width: 132px;
+  column-gap: 10px; row-gap: 0;
+  background: color-mix(in srgb, var(--c) 10%, #0b0d17d9);
+  border: 1px solid #ffffff1c;
+  border-radius: var(--r-sm);
+  padding: 5px 10px 6px; min-width: 112px; max-width: 190px;
   transition: border-color .15s, box-shadow .15s, background .15s;
 }
 .pcard.active {
-  border-color: color-mix(in srgb, var(--c) 70%, #fff0);
-  background:
-    linear-gradient(180deg, var(--sheen), #0000 40%),
-    color-mix(in srgb, var(--c) 16%, var(--panel));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 55%, #0000), 0 6px 22px -8px color-mix(in srgb, var(--c) 60%, #000);
+  border-color: color-mix(in srgb, var(--c) 75%, #fff0);
+  background: color-mix(in srgb, var(--c) 20%, #0b0d17e6);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 55%, #0000), 0 6px 20px -8px color-mix(in srgb, var(--c) 60%, #000);
 }
-.pcard.dead { opacity: .42; filter: grayscale(.4); }
+.pcard.dead { opacity: .45; filter: grayscale(.4); }
+/* a crowded table: name and score on one line, no role text */
+.seats.many { gap: 4px; }
+.seats.many .pcard { grid-template-areas: "id score" "hp hp"; padding: 3px 8px 4px; min-width: 0; column-gap: 8px; }
+.seats.many .prole { display: none; }
+.seats.many .pname { font-size: 12px; max-width: 9ch; }
+.seats.many .pscore b { font-size: 15px; }
+.seats.many .hpbar { height: 3px; margin-top: 3px; }
 
-.pcard-id { grid-area: id; display: flex; align-items: center; gap: 7px; min-width: 0; }
+.pcard-id { grid-area: id; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dot {
-  width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--c);
+  width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--c);
   box-shadow: 0 0 8px -1px var(--c);
 }
 .pname {
-  font-weight: 800; font-size: 14px; color: var(--c); letter-spacing: .2px;
+  font-weight: 800; font-size: 13px; color: var(--c); letter-spacing: .2px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .prole {
-  grid-area: role; color: var(--muted); font-size: 11px;
+  grid-area: role; color: #b3b2c6; font-size: 10.5px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .pscore { grid-area: score; align-self: center; display: flex; flex-direction: column; align-items: center; line-height: 1; }
-.pscore b { font-family: var(--display); font-weight: 400; font-size: 21px; color: var(--c); font-feature-settings: 'tnum' 1; }
-.pscore .unit { font-size: 9px; color: var(--muted); letter-spacing: .4px; margin-top: 3px; text-transform: lowercase; }
-.hpbar { grid-area: hp; height: 6px; background: #0007; border-radius: 999px; overflow: hidden; margin-top: 6px; box-shadow: inset 0 0 0 1px var(--line); }
+.pscore b { font-family: var(--display); font-weight: 400; font-size: 19px; color: var(--c); font-feature-settings: 'tnum' 1; }
+.pscore .unit { font-size: 9px; color: #b3b2c6; letter-spacing: .4px; margin-top: 2px; text-transform: lowercase; }
+.hpbar { grid-area: hp; height: 5px; background: #0009; border-radius: 999px; overflow: hidden; margin-top: 5px; box-shadow: inset 0 0 0 1px var(--line); }
 .hpbar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, color-mix(in srgb, var(--c) 70%, #000), var(--c)); transition: width .2s; }
 
-.meta { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; font-size: 12px; color: var(--muted); gap: 2px; text-align: right; }
-.meta .round { color: var(--text); font-size: 14px; font-weight: 700; }
-.meta .env { color: var(--faint); }
+.meta {
+  margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; text-align: right;
+  font-size: 12px; color: #c9c8d8; padding: 5px 10px 6px; border-radius: var(--r-sm);
+  background: #0b0d17d9; border: 1px solid #ffffff1c;
+}
+.meta .round { color: var(--text); font-size: 13px; font-weight: 800; white-space: nowrap; }
 .meta b { color: var(--accent); font-weight: 800; }
-.barbtns { display: flex; gap: 6px; align-items: center; }
+.barbtns { display: flex; gap: 6px; align-items: center; pointer-events: auto; }
+.barbtns button { background: #0b0d17d9; border-color: #ffffff2a; padding: 7px 14px; font-weight: 700; }
+.barbtns button:hover:not(:disabled) { background: #1b1e2af2; }
 /* the turn clock, beside the round label; red for the last five seconds */
 .meta .clock { margin-left: 8px; font-family: var(--display); font-weight: 400; color: var(--accent); font-feature-settings: 'tnum' 1; }
 .meta .clock.low { color: var(--armed); }
 
-/* ============================ stage ============================ */
+/* ============================ stage ============================
+   The field fills this. The controller sizes .fieldbox in px to the largest 2:1 box that fits. */
 .stage { position: relative; flex: 1 1 auto; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: hidden; }
+.fieldbox { position: relative; flex: none; background: #05030a; }
 /* touch-action:none so drag-to-aim on the canvas never scrolls/zooms the page */
-/* the optional bloom overlay: glow.ts sizes it to sit exactly over the field; it adds light only
-   (screen blend) and never takes input */
-#glow { display: none; position: absolute; border-radius: var(--r-md); pointer-events: none; mix-blend-mode: screen; }
-#field {
-  display: block; flex: none; border-radius: var(--r-md); background: #05030a;
-  box-shadow: 0 18px 60px -22px #000, 0 0 0 1px var(--line);
-  touch-action: none; /* the controller sizes it to fit the stage at its true proportions */
-}
+#field { display: block; width: 100%; height: 100%; touch-action: none; }
+/* the optional bloom overlay: exactly over the field; it adds light only (screen blend) and never
+   takes input */
+#glow { display: none; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: screen; }
 
-/* ============================ console dock ============================ */
+/* ============================ console rail ============================
+   One row of instruments under the field. Every group is a caption line over a control line, so
+   the whole rail is two lines tall and the field keeps the rest of the window. */
 .dock {
-  display: flex; gap: 14px; flex-wrap: wrap; align-items: stretch;
-  background:
-    linear-gradient(180deg, var(--sheen), #0000 70px),
-    linear-gradient(180deg, var(--panel-2), var(--panel));
-  border: 1px solid var(--line-2);
-  border-radius: var(--r-lg);
-  padding: 12px 14px;
-  box-shadow: 0 -2px 30px -16px #000 inset, 0 10px 40px -24px #000;
+  position: relative; z-index: 3; flex: none;
+  display: flex; gap: 6px 18px; flex-wrap: wrap; align-items: flex-end;
+  padding: 8px max(12px, env(safe-area-inset-right)) max(9px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  border-top: 1px solid var(--line-2);
+  box-shadow: inset 0 1px 0 var(--sheen);
 }
-.dock .lab { display: flex; flex-direction: column; gap: 1px; margin-bottom: 7px; min-width: 0; }
-.dock .lab .labtop { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
-.dock .lab strong { font-size: 13px; font-weight: 800; letter-spacing: .2px; }
-.dock .lab > span { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.grp { display: flex; flex-direction: column; gap: 5px; min-width: 0; position: relative; }
+/* hairline between neighbouring groups */
+.grp + .grp::before, .grp + .act::before {
+  content: ""; position: absolute; left: -9px; top: 3px; bottom: 3px; width: 1px;
+  background: linear-gradient(180deg, #0000, var(--line-2) 25%, var(--line-2) 75%, #0000);
+}
+.cap { display: flex; align-items: center; gap: 7px; height: 17px; font-size: 11px; font-weight: 600; letter-spacing: .2px; color: var(--muted); min-width: 0; }
+.cap > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cap output { margin-left: auto; font-family: var(--display); font-weight: 400; color: var(--text); font-size: 15px; line-height: 1; font-feature-settings: 'tnum' 1; white-space: nowrap; }
+.grp .row { display: flex; align-items: stretch; gap: 6px; min-width: 0; }
 
 /* keyboard-hint caps */
 .keys { display: inline-flex; gap: 3px; flex: none; }
 .keys kbd {
   font-family: var(--font); font-size: 10px; font-weight: 700; line-height: 1;
-  min-width: 17px; height: 17px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 16px; height: 16px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center;
   color: var(--muted); background: #ffffff0a; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 5px;
 }
 
-/* subtle vertical dividers between console clusters */
-.shape, .arsenal, .aim { position: relative; }
-.arsenal::before, .aim::before {
-  content: ""; position: absolute; left: -7px; top: 2px; bottom: 2px; width: 1px;
-  background: linear-gradient(180deg, #0000, var(--line-2) 20%, var(--line-2) 80%, #0000);
-}
+/* every control on the rail shares one height, so the row reads as a single instrument strip */
+.dock .row > button, .toolrow button, .slide button { height: 38px; }
 
-.shape { flex: 1 1 230px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.toolrow { display: flex; flex-wrap: wrap; gap: 6px; }
-.toolrow button { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 6px 11px 6px 9px; }
+.drive { flex: none; }
+.drive .row button { width: 40px; padding: 0; font-size: 14px; }
+
+.shape { flex: none; }
+.toolrow { display: flex; gap: 6px; }
+.toolrow button { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 0 11px 0 9px; }
 .toolrow button img { opacity: .92; }
 .toolrow button.sel:not(:disabled) {
   border-color: color-mix(in srgb, var(--accent) 65%, #fff0); color: var(--accent);
@@ -171,48 +183,57 @@ button:focus-visible, .chip:focus-visible { outline-offset: 2px; }
   border-color: var(--armed); color: #fff;
   background: color-mix(in srgb, var(--armed) 26%, var(--panel-2));
 }
-.driverow { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-top: auto; }
-.driverow .keys { margin-left: 2px; }
-.driverow span { flex: 1; text-align: center; }
-.driverow button { padding: 4px 12px; font-weight: 800; font-size: 14px; line-height: 1; }
 
-.arsenal { flex: 1.8 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; align-content: flex-start; }
-.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 6px 11px; }
-.chip img { opacity: .92; }
-.chip.on {
-  border-color: color-mix(in srgb, var(--accent) 70%, #fff0); color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, var(--panel-2));
-}
-
-/* sandbox: one big current-weapon tile instead of dumping all the weapon chips */
-.sandrow { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; justify-content: flex-start; }
+/* ---- the loaded weapon, and the hand that rises from it ---- */
+.arsenal { flex: 1 1 280px; min-width: 220px; }
+.arsenal .step { width: 30px; padding: 0; font-size: 20px; line-height: 1; flex: none; }
 .weapon-now {
-  display: flex; align-items: center; gap: 10px; text-align: left;
-  padding: 8px 14px; flex: 1 1 240px; max-width: 340px; min-width: 0;
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; padding: 0 12px;
   background: color-mix(in srgb, var(--accent) 12%, var(--panel-2));
   border: 1px solid color-mix(in srgb, var(--accent) 45%, #fff0);
 }
+.weapon-now:disabled { opacity: .6; }
 .weapon-now img { flex: none; }
-.wn-name { font-weight: 800; font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wn-chg { margin-left: auto; font-size: 11px; color: var(--accent); font-weight: 700; white-space: nowrap; }
-.newmap { font-size: 13px; padding: 8px 14px; }
+.wn-text { display: flex; align-items: baseline; gap: 9px; min-width: 0; flex: 1 1 auto; }
+.wn-name { font-weight: 800; font-size: 14px; color: var(--text); white-space: nowrap; flex: none; }
+.wn-desc { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.wn-chg { margin-left: auto; font-size: 11px; color: var(--accent); font-weight: 700; white-space: nowrap; flex: none; }
+.newmap { font-size: 13px; padding: 0 13px; flex: none; white-space: nowrap; }
+
+.tray {
+  position: absolute; left: 0; bottom: calc(100% + 12px); z-index: 4;
+  width: min(720px, calc(100vw - 24px)); max-height: min(60vh, 420px); overflow-y: auto;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px;
+  padding: 8px; border-radius: var(--r-md);
+  background: linear-gradient(180deg, var(--panel-2), var(--panel)); border: 1px solid var(--line-2);
+  box-shadow: 0 -18px 50px -16px #000, inset 0 1px 0 var(--sheen);
+  scrollbar-width: thin; scrollbar-color: var(--line-2) transparent;
+}
+.chip {
+  display: flex; align-items: flex-start; gap: 9px; text-align: left; padding: 8px 10px;
+  background: #ffffff08; border: 1px solid var(--line);
+}
+.chip:hover:not(:disabled) { background: #ffffff12; }
+.chip img { flex: none; margin-top: 1px; opacity: .95; }
+.chip-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.chip-text b { font-size: 13px; font-weight: 800; }
+.chip-text small { color: var(--muted); font-size: 11px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.chip.on {
+  border-color: color-mix(in srgb, var(--accent) 65%, #fff0);
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel-2));
+}
 
 /* ---- gunner: aim instruments ---- */
-.aim { flex: 1.1 1 230px; min-width: 190px; display: flex; flex-direction: column; gap: 7px; justify-content: center; }
-.aim .gauge { display: flex; flex-direction: column; gap: 5px; }
-.aim label { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); font-weight: 600; letter-spacing: .3px; }
-.aim label > span { display: inline-flex; align-items: center; gap: 7px; }
-.aim output { font-family: var(--display); font-weight: 400; color: var(--text); font-size: 17px; font-feature-settings: 'tnum' 1; }
-.slide { display: flex; align-items: center; gap: 8px; }
+.gauge { flex: 1 1 190px; min-width: 170px; max-width: 300px; }
+.slide { display: flex; align-items: center; gap: 6px; }
 .slide input[type='range'] { flex: 1; min-width: 0; }
-.slide button { padding: 4px 9px; font-weight: 800; font-size: 15px; line-height: 1; min-width: 30px; }
+.slide button { padding: 0; width: 32px; font-weight: 800; font-size: 14px; line-height: 1; flex: none; }
 
-.act { flex: 1 1 150px; min-width: 130px; display: flex; flex-direction: column; gap: 7px; justify-content: center; }
+.act { position: relative; flex: none; display: flex; align-items: stretch; gap: 6px; align-self: stretch; margin-left: auto; }
 .fire {
-  display: flex; flex-direction: column; align-items: center; gap: 3px;
-  font-family: var(--display); font-weight: 400; font-size: 19px; letter-spacing: .5px;
-  padding: 13px 12px; color: var(--ink); border: none; border-radius: var(--r-md);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  font-family: var(--display); font-weight: 400; font-size: 19px; letter-spacing: .5px; line-height: 1;
+  min-width: 132px; padding: 6px 18px; color: var(--ink); border: none; border-radius: var(--r-md);
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, #fff), var(--accent-2));
   box-shadow: 0 6px 18px -8px var(--accent-2), inset 0 1px 0 #fff6, inset 0 -2px 0 #0003;
   transition: transform .06s, box-shadow .15s, filter .15s;
@@ -232,7 +253,70 @@ button:focus-visible, .chip:focus-visible { outline-offset: 2px; }
   background: #ffffff38; border: 1px solid #0000001f;
 }
 .fire.armed .firekey { color: #fff; background: #ffffff2e; border-color: #ffffff3a; }
-.cancel { font-size: 12px; padding: 6px 10px; }
+.cancel { font-size: 12px; padding: 0 12px; }
+
+/* Narrower windows: tools go icon-only first, then the weapon's description drops, and only then
+   does the rail wrap to a second line. */
+@media (max-width: 1500px) {
+  .toolrow button { padding: 0; width: 40px; justify-content: center; }
+  .toolrow button span { display: none; }
+}
+@media (max-width: 1240px) {
+  .dock { gap: 6px 14px; }
+  .arsenal { flex: 1 1 200px; min-width: 180px; }
+  .gauge { flex: 1 1 150px; min-width: 140px; }
+  .grp + .grp::before, .grp + .act::before { left: -7px; }
+  .wn-desc { display: none; }
+  .fire { min-width: 104px; }
+}
+@media (max-width: 900px) {
+  .arsenal { flex-basis: 100%; order: -1; }
+  .arsenal::before, .arsenal + .grp::before { display: none; }
+  .gauge { max-width: none; }
+  .act { flex: 1 1 120px; }
+  .fire { flex: 1; }
+  .seats { max-width: calc(100% - 200px); }
+  .prole { display: none; }
+  .pcard { min-width: 0; padding: 4px 8px; }
+}
+/* With height to spare (see controller.resize), the hand sits on the rail as one row of chips. */
+.handrow { flex: 1 0 100%; display: flex; gap: 6px; min-width: 0; height: 38px; align-items: stretch; }
+.chip.mini { flex: 0 1 auto; min-width: 0; align-items: center; gap: 7px; padding: 0 11px; }
+.chip.mini img { margin: 0; }
+.chip.mini b { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip.mini:disabled { opacity: .55; }
+.handnote { align-self: center; font-size: 12px; color: var(--muted); }
+
+/* Short windows (a phone held sideways): the rail drops to a single slim line. Captions and
+   sliders go; angle and power become stepper + readout, since dragging on the field sets both. */
+@media (max-height: 540px) {
+  .dock { flex-wrap: nowrap; gap: 0 10px; padding-top: 5px; padding-bottom: max(5px, env(safe-area-inset-bottom)); align-items: center; }
+  .grp + .grp::before, .grp + .act::before { display: none; }
+  .dock .row > button, .toolrow button, .slide button { height: 34px; }
+  .drive .cap, .shape .cap, .arsenal .cap { display: none; }
+  .toolrow { gap: 4px; }
+  .toolrow button { padding: 0; width: 36px; justify-content: center; }
+  .toolrow button span { display: none; }
+  .drive .row button { width: 34px; }
+  .arsenal { flex: 1 1 120px; min-width: 0; order: 0; }
+  .arsenal .step, .wn-desc { display: none; }
+  .gauge { flex: none; min-width: 0; flex-direction: row; align-items: center; gap: 4px; }
+  .gauge .slide { display: contents; }
+  .gauge .slide input { display: none; }
+  .gauge .slide button:first-of-type { order: 1; }
+  .gauge .cap { order: 2; height: auto; min-width: 52px; justify-content: center; }
+  .gauge .cap > span, .gauge .cap .keys { display: none; }
+  .gauge .cap output { margin: 0; font-size: 14px; }
+  .gauge .slide button:last-of-type { order: 3; }
+  .act { flex: none; align-self: center; }
+  .fire { min-width: 84px; height: 34px; padding: 0 14px; flex-direction: row; font-size: 16px; }
+  .firekey { display: none; }
+  .tray { max-height: 62vh; }
+  .prole, .pscore .unit { display: none; }
+  .pcard { padding: 3px 8px; min-width: 0; }
+  .meta { padding: 3px 8px; }
+  .barbtns button { padding: 4px 10px; }
+}
 @keyframes charge { 50% { box-shadow: 0 0 36px -2px var(--armed), inset 0 1px 0 #fff8; } }
 
 /* ============================ buttons ============================ */
@@ -428,7 +512,6 @@ kbd { background: var(--panel-2); border: 1px solid var(--line-2); border-bottom
 @media (max-width: 620px) {
   .grid2 { grid-template-columns: 1fr 1fr; }
   .playerRows { grid-template-columns: 1fr; }
-  .meta { align-items: flex-start; text-align: left; flex-basis: 100%; }
 }
 @media (max-width: 440px) {
   .grid2 { grid-template-columns: 1fr; }
@@ -436,10 +519,9 @@ kbd { background: var(--panel-2); border: 1px solid var(--line-2); border-bottom
 
 /* Touch / stylus: comfortable ~44px hit targets. */
 @media (pointer: coarse) {
-  .toolrow button, .driverow button, .slide button, .newmap, .barbtns button, .chip { min-height: 42px; }
+  .dock .row > button, .toolrow button, .slide button, .barbtns button { height: 44px; }
+  .drive .row button, .toolrow button, .slide button { min-width: 44px; }
   input[type='range'] { height: 32px; }
-  .fire { padding: 18px 12px; }
-  .dock { gap: 14px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

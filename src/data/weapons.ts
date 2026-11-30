@@ -113,7 +113,7 @@ export const WEAPONS: Record<string, Weapon> = {
   cluster: { name: 'Cluster', desc: 'Splits into six bomblets at the top of its arc.', rating: 3.6, spec: { r: 32, dmg: 14, split: true, danger: 130 } },
   bouncer: { name: 'Bouncer', desc: 'Explodes, hops, and explodes again three more times, bigger each time.', rating: 3.2, spec: { r: 28, dmg: 11, bounce: 3, grow: 9, danger: 90 } },
   roller: { name: 'Roller', desc: 'Lands, then rolls downhill and into tunnels until it meets a tank or a dip.', rating: 3, spec: { r: 46, dmg: 28, roll: true } },
-  driller: { name: 'Driller', desc: 'Bores a shaft far down, then blows a cave at the bottom. Anything underground comes out.', rating: 3.2, spec: { r: 46, dmg: 24, kind: 'drill' } },
+  driller: { name: 'Driller', desc: 'Blasts where it lands, bores a shaft far down, then blows a cave at the bottom. Anything underground comes out.', rating: 3.2, spec: { r: 48, dmg: 28, kind: 'drill' } },
   dirt: { name: 'Dirt Dump', desc: 'Drops a truckload of loose dirt that pours down and buries whatever is under it.', rating: 2.4, spec: { r: 0, dmg: 0, kind: 'dirt', danger: 70 } },
   strike: { name: 'Airstrike', desc: 'Marks a spot, then seven bombs carpet it from above.', rating: 4, spec: { r: 14, dmg: 5, kind: 'strike', danger: 160 } },
   fountain: { name: 'Fountain', desc: 'Bursts on impact and throws eight bomblets back into the air.', rating: 3.2, spec: { r: 26, dmg: 9, kind: 'fountain', danger: 140 } },
@@ -135,10 +135,10 @@ export const WEAPONS: Record<string, Weapon> = {
   leveler: { name: 'Leveler', desc: 'Heaves up a wide three-humped berm of earth — instant cover across a whole stretch of ground.', rating: 2.6, spec: { r: 60, dmg: 14, kind: 'berm', danger: 120 } },
   arc: { name: 'Arc Coil', desc: 'After the blast, a spark jumps to the next two tanks in reach.', rating: 3.6, spec: { r: 30, dmg: 22, kind: 'arc' } },
   swipe: { name: 'Pickpocket', desc: 'A direct hit takes 15 from them and gives it to you.', rating: 3.2, spec: { r: 28, dmg: 14, kind: 'steal' } },
-  marbles: { name: 'Marbles', desc: 'Four rollers that fan out and chase the slope.', rating: 3, spec: { r: 28, dmg: 13, roll: true }, fan: [-7, -2.5, 2.5, 7] },
+  marbles: { name: 'Marbles', desc: 'Four light rollers that fan out and chase the slope.', rating: 3, spec: { r: 28, dmg: 6, roll: true }, fan: [-7, -2.5, 2.5, 7] },
   double: { name: 'Double Tap', desc: 'Two shells on the same line. The second lands in the crater of the first.', rating: 3.2, spec: { r: 42, dmg: 20 }, repeat: 2, gap: 0.3, jitter: 0 },
   stutter: { name: 'Stutter Gun', desc: 'Eight small rounds in a quick, shaky burst that chews through cover.', rating: 3, spec: { r: 18, dmg: 8 }, repeat: 8, gap: 0.1, jitter: 1.6 },
-  hole: { name: 'Black Hole', desc: 'Opens a singularity that eats the ground and hauls tanks into the middle, then pops hard.', rating: 3.9, spec: { r: 60, dmg: 32, kind: 'hole', danger: 210 } },
+  hole: { name: 'Black Hole', desc: 'Opens a singularity that eats the ground and hauls tanks into the middle, then pops hard.', rating: 3.9, spec: { r: 60, dmg: 26, kind: 'hole', danger: 210 } },
   swarm: { name: 'Hornet Nest', desc: 'Cracks open and releases eight hornets that chase the nearest rival. Ground stops them.', rating: 3.2, spec: { r: 20, dmg: 6, kind: 'swarm', danger: 90 } },
   hiccup: { name: 'Hiccup Gas', desc: 'Any tank caught in the cloud fires its next shot inverted: mirrored angle and flipped power.', rating: 2.6, spec: { r: 20, dmg: 6, kind: 'hiccup', danger: 90 } },
   bubble: { name: 'Soap Bubble', desc: 'Fires nothing. Wraps your tank in a bubble that blocks the next hit entirely, then pops.', rating: 1.6, spec: { r: 0, dmg: 0, self: 'bubble' } },
@@ -167,11 +167,11 @@ export const WEAPONS: Record<string, Weapon> = {
   sinker: { name: 'Sinker', desc: 'Drives the nearest rival deep into the ground and buries it.', rating: 3.2, spec: { r: 30, dmg: 16, kind: 'shove', sh: 'sinker' } },
 
   // Seek, ricochet & grind (no self-movement)
-  mineshaft: { name: 'Mineshaft', desc: 'Homes in over a dug-in rival, then drills straight down to root it out.', rating: 3.5, spec: { r: 46, dmg: 28, kind: 'drill', homing: true } },
+  mineshaft: { name: 'Mineshaft', desc: 'Homes in over a rival, blasts where it lands, then drills straight down to root out anyone dug in.', rating: 3.5, spec: { r: 46, dmg: 28, kind: 'drill', homing: true } },
   warpmissiles: { name: 'Warp Missiles', desc: 'Warheads that wrap around the edges of the map for a shot from the blind side.', rating: 3.4, spec: { r: 34, dmg: 22, warp: true }, fan: [-4, 4] },
   ricochetrifle: { name: 'Ricochet Rifle', desc: 'A zero-gravity sniper round that ricochets off every surface it meets.', rating: 3.2, spec: { r: 26, dmg: 26, straight: true, walls: true, skip: 6 } },
   flywheel: { name: 'Flywheel', desc: 'A heavy disc that grinds straight through tanks and terrain alike.', rating: 3.5, spec: { r: 38, dmg: 24, kind: 'saw', grind: true } },
-  icicles: { name: 'Icicles', desc: 'A fan of ice blades that curve in and slice toward the nearest rival.', rating: 3.3, spec: { r: 20, dmg: 12, homing: true }, fan: [-8, -4, 0, 4, 8] },
+  icicles: { name: 'Icicles', desc: 'A fan of ice blades that curve in and slice toward the nearest rival.', rating: 3.3, spec: { r: 20, dmg: 6, homing: true }, fan: [-8, -4, 0, 4, 8] },
 
   // Terrain build — raise cover
   rampart: { name: 'Rampart', desc: 'Raise a wall, climb it, and fire a shell from the high ground in one move.', rating: 3, spec: { r: 44, dmg: 26, wall: true } },
@@ -185,8 +185,8 @@ export const WEAPONS: Record<string, Weapon> = {
   stripmine: { name: 'Strip Mine', desc: 'A wide wave of sand that strips the surface away and scours every tank standing on it.', rating: 3.1, spec: { r: 36, dmg: 20, kind: 'carve', cv: 'strip', danger: 100 } },
   sandblast: { name: 'Sand Blast', desc: 'A high-speed wave of sand that erodes the terrain and scours tanks.', rating: 3, spec: { r: 28, dmg: 16, kind: 'carve', cv: 'sandblast' } },
   backflip: { name: 'Backflip', desc: 'Catches the nearest rival and sends it spinning end-over-end through the air.', rating: 3.3, spec: { r: 28, dmg: 18, kind: 'shove', sh: 'flip' } },
-  chasm: { name: 'Chasm', desc: 'Tunnels underground, then opens a gaping hole that drags tanks together and crushes them.', rating: 3.9, spec: { r: 62, dmg: 30, kind: 'well', wl: 'chasm', danger: 200 } },
-  gravity: { name: 'Gravity Grenade', desc: 'Bursts just above the ground, hurls the nearest rival skyward, then collapses into a well of rubble that drags tanks in and crushes them.', rating: 3.8, spec: { r: 54, dmg: 32, kind: 'well', wl: 'gravity', danger: 170 } },
+  chasm: { name: 'Chasm', desc: 'Tunnels underground, then opens a gaping hole that drags tanks together and crushes them.', rating: 3.9, spec: { r: 62, dmg: 25, kind: 'well', wl: 'chasm', danger: 200 } },
+  gravity: { name: 'Gravity Grenade', desc: 'Bursts just above the ground, hurls the nearest rival skyward, then collapses into a well of rubble that drags tanks in and crushes them.', rating: 3.8, spec: { r: 54, dmg: 10, kind: 'well', wl: 'gravity', danger: 170 } },
 
   // Elemental & lingering hazards
   gammagoo: { name: 'Gamma Goo', desc: 'Melts the terrain into a glowing radioactive puddle that burns anything in it.', rating: 3.4, spec: { r: 34, dmg: 16, kind: 'elem', el: 'goo', danger: 100 } },
@@ -201,7 +201,7 @@ export const WEAPONS: Record<string, Weapon> = {
   dangerrope: { name: 'Danger Rope', desc: 'An electrified rope lassos the nearest rival and drags it toward you.', rating: 3.3, spec: { r: 24, dmg: 16, kind: 'shove', sh: 'rope' } },
 
   // Auto-target energy (easy to aim)
-  turbocannon: { name: 'Turbo Cannon', desc: 'Three fast energy bolts in quick succession; each auto-centres on the nearest rival and phases through any hill in the way.', rating: 3.7, spec: { r: 20, dmg: 8, straight: true, homing: true, lock: true, ghost: true, beam: true }, repeat: 3, gap: 0.14, jitter: 0 },
+  turbocannon: { name: 'Turbo Cannon', desc: 'Three fast energy bolts in quick succession; each auto-centres on the nearest rival and phases through any hill in the way.', rating: 3.7, spec: { r: 20, dmg: 6, straight: true, homing: true, lock: true, ghost: true, beam: true }, repeat: 3, gap: 0.14, jitter: 0 },
   neutron: { name: 'Neutron Beam', desc: 'An unstoppable beam that locks a rival and pierces every tank and hill between.', rating: 3.9, spec: { r: 24, dmg: 30, straight: true, ghost: true, homing: true, lock: true, beam: true } },
   howitzer: { name: 'Howitzer', desc: 'A cannon-launched guided shell with pinpoint accuracy that digs in before it blows.', rating: 3.6, spec: { r: 40, dmg: 26, homing: true, lock: true, pierce: true, beam: true } },
   displacer: { name: 'Displacer Beam', desc: 'A wide beam that phases through dirt but shoves every tank it touches back.', rating: 3.2, spec: { r: 24, dmg: 10, straight: true, bore: 100000, boreR: 5, kind: 'shove', sh: 'push', beam: true } },
@@ -224,7 +224,7 @@ export const WEAPONS: Record<string, Weapon> = {
   flyingwall: { name: 'Flying Wall', desc: 'An expanding line of shells that fly out in formation.', rating: 3.3, spec: { r: 28, dmg: 14, straight: true, line: 5, danger: 90 } },
   bombardment: { name: 'Bombardment', desc: 'Calls down a volley of cruise missiles from every corner of the sky.', rating: 3.8, spec: { r: 30, dmg: 14, kind: 'bombard', danger: 160 } },
   sixshooter: { name: 'Six Shooter', desc: 'Rapid-fire trick bullets that skip once and explode on the second impact.', rating: 3.2, spec: { r: 26, dmg: 14, skip: 1 }, repeat: 6, gap: 0.12, jitter: 1.5 },
-  sticksstones: { name: 'Sticks & Stones', desc: 'Flings a scatter of heavy boulders that tumble downhill and crush what they roll over.', rating: 3.3, spec: { r: 30, dmg: 15, roll: true, tint: '#b2855a' }, pellets: 5 },
+  sticksstones: { name: 'Sticks & Stones', desc: 'Flings three heavy boulders that tumble downhill and crush what they roll over.', rating: 3.3, spec: { r: 34, dmg: 8, roll: true, tint: '#b2855a' }, pellets: 3 },
 
   // Special
   bumperbowling: { name: 'Bumper Bowling', desc: 'A heavy ball that tumbles downhill, hitting harder the farther it rolls before it blows.', rating: 3.3, spec: { r: 40, dmg: 18, roll: true, rollpow: true } },

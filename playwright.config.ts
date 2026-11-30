@@ -1,6 +1,11 @@
 import os from 'node:os';
 import { defineConfig, devices } from '@playwright/test';
 
+// A failing spec keeps its trace (actions, DOM snapshots, console, network) and a final screenshot.
+// The trace's screenshot film strip is off: it grabs every painted frame, and these specs paint a
+// window-filling canvas flat out, which made the whole suite several times slower.
+const TRACE = { mode: 'retain-on-failure', screenshots: false, snapshots: true, sources: true } as const;
+
 export default defineConfig({
   testDir: './tests/e2e',
   // Tests are independent (each drives its own page), so run them across all cores. The perf probe
@@ -18,8 +23,9 @@ export default defineConfig({
   },
   projects: [
     // The parallel suite: every spec except the perf probe.
-    // A failing spec keeps its trace and a screenshot (CI uploads test-results/ as an artifact).
-    { name: 'e2e', testIgnore: /perf\.spec\.ts/, use: { ...devices['Desktop Chrome'], trace: 'retain-on-failure', screenshot: 'only-on-failure' } },
+    // Half device scale: the field fills the window and headless Chromium paints it on the CPU, so at
+    // full scale four parallel pages starve each other. Layout is in CSS px and is unaffected.
+    { name: 'e2e', testIgnore: /perf\.spec\.ts/, use: { ...devices['Desktop Chrome'], deviceScaleFactor: 0.5, trace: TRACE, screenshot: 'only-on-failure' } },
     // The perf probe runs after 'e2e' completes, so it has the machine to itself and its real
     // frame-timing measurement isn't skewed by neighbours competing for the CPU.
     { name: 'perf', testMatch: /perf\.spec\.ts/, dependencies: ['e2e'], use: { ...devices['Desktop Chrome'] } },
