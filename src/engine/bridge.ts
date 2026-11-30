@@ -33,8 +33,6 @@ export interface AudioBridge {
   boom(r: number): void;
   splash(): void;
   sizzle(): void;
-  /** A human's turn has opened. */
-  turn(): void;
   /** A tank started driving. */
   drive(): void;
   /** A weapon was taken in the draft. */
@@ -68,7 +66,6 @@ export const silentAudio: AudioBridge = {
   boom() {},
   splash() {},
   sizzle() {},
-  turn() {},
   drive() {},
   pick() {},
   over() {},
