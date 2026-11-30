@@ -245,7 +245,8 @@ export class Renderer {
         ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang); ctx.fillStyle = c; ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(rad * 1.9, 0); ctx.lineTo(-rad, rad * 0.85); ctx.lineTo(-rad * 0.5, 0); ctx.lineTo(-rad, -rad * 0.85); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#fff6df'; ctx.beginPath(); ctx.arc(rad * 0.4, 0, rad * 0.4, 0, 6.2832); ctx.fill(); ctx.restore();
       } else {
         // Everything else flies an icon (see flightIcon in weapon-icons.ts): a rocket for nearly
-        // every weapon, a ball for the ones that bounce or roll, a swirling disc for black holes.
+        // every weapon, a cannonball for the ones that bounce or roll, a swirling disc for black
+        // holes, and their own shape for the saws, the Frog, the Battery and the Phantom.
         // Hornet seeds (seek), the Tracer and any shot whose icon hasn't decoded yet fall back to
         // the round shot below.
         const chip = p.seek ? null : weaponChip(p.wid, c);
@@ -253,7 +254,7 @@ export class Renderer {
           const isz = clamp(rad * 4.5, 20, 36);
           const fo = iconFlight(p.wid);
           ctx.save(); ctx.translate(p.x, p.y);
-          // The rocket points down the shot; the ball and the black hole spin. Pointing is a steady
+          // The rocket points down the shot; the round icons spin; the rest stay upright. Pointing is a steady
           // per-frame orientation, not motion, so it's kept even under reduced-motion.
           if (fo.base != null) ctx.rotate(ang - fo.base);
           else if (fo.spin && !reduced) ctx.rotate(p.rot ?? T * 2.4 * Math.sign(p.vx || 1)); // physics-driven spin (rolls/bounces/gravity); constant fallback

@@ -97,10 +97,11 @@ tests/
 - **Weapon ids were renamed** (`concrete`→`haymaker`, `spikepit`→`uppercut`, `snowcone`→
   `magmamortar`). `ID_ALIASES` in `data/weapons.ts` maps old ids when a save is restored; add to
   it whenever an id changes, and keep the tile icons in `render/sprites.ts` in step.
-- **Flight icons are three, chosen by rule:** `flightIcon()` in `render/weapon-icons.ts` reads the
-  weapon's spec: black holes fly a swirling disc, anything that bounces/rolls/skips/hops flies a
-  ball, everything else flies the same rocket. Beams, worms and the Sticks & Stones boulder are
-  drawn by `draw.ts` itself. Don't go back to one bespoke icon per weapon.
+- **Flight icons are few, chosen by rule:** `flightIcon()` in `render/weapon-icons.ts` reads the
+  weapon's spec: black holes fly a swirling disc; saws, the Frog, the Battery and the Phantom keep
+  their own shape; anything else that bounces/rolls/skips flies a dark iron cannonball; everything
+  else flies the same rocket. Beams, worms and the Sticks & Stones boulder are drawn by `draw.ts`
+  itself. Don't go back to one bespoke icon per weapon.
 - **Map codes:** the controller always picks the seed (`seedFromCode` of a typed or random code) and
   stores the code in `cfg.code`, so a result can be shared and replayed. Game N of a series uses
   `CODE-N`.

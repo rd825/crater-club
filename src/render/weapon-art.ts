@@ -6,7 +6,7 @@
 
 import { INK } from '../engine/constants.ts';
 import { mix } from '../engine/color.ts';
-import { BALL, BLACK_HOLE, ICON_BODIES, ICON_VIEWBOX, ROCKET, WEAPON_ICON } from './weapon-icons.ts';
+import { BALL, BLACK_HOLE, ICON_BODIES, ICON_VIEWBOX, ROCKET, SAW, WEAPON_ICON } from './weapon-icons.ts';
 
 const TAU = 6.2832;
 const MASTER = 64; // px the SVG is rasterised to (then scaled per shot)
@@ -55,7 +55,7 @@ function tinted(master: HTMLCanvasElement, color: string): HTMLCanvasElement {
   return c;
 }
 
-function buildChip(master: HTMLCanvasElement, color: string): HTMLCanvasElement {
+function buildChip(master: HTMLCanvasElement, color: string, iron: boolean): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = c.height = CHIP;
   const x = c.getContext('2d')!;
@@ -63,17 +63,25 @@ function buildChip(master: HTMLCanvasElement, color: string): HTMLCanvasElement 
   // matching the tanks' inked outlines; the bright body sits on top.
   const ink = tinted(master, INK);
   for (let k = 0; k < 8; k++) x.drawImage(ink, PAD + Math.cos((k / 8) * TAU) * 2, PAD + Math.sin((k / 8) * TAU) * 2);
+  if (iron) {
+    // The cannonball: dark iron that keeps a little of the firing tank's colour, with the glint cut
+    // into the silhouette showing through in that colour.
+    x.fillStyle = mix(color, '#ffffff', 0.55);
+    x.beginPath(); x.arc(CHIP / 2, CHIP / 2, MASTER * 0.36, 0, TAU); x.fill();
+    x.drawImage(tinted(master, mix(color, '#20242c', 0.68)), PAD, PAD);
+    return c;
+  }
   // Body: a lightened take on the firing tank's colour, so shots stay owner-coded but pop.
   x.drawImage(tinted(master, mix(color, '#ffffff', 0.45)), PAD, PAD);
   return c;
 }
 
 // How a flight icon is turned in the air:
-//  - SPIN: the round ones (the ball, the black hole's disc) keep rolling.
+//  - SPIN: the round ones (the cannonball, the black hole's disc, a saw blade) keep rolling.
 //  - POINT: the rocket aims its nose down the shot. `base` is the angle the art's nose already
 //    points, in canvas radians (0 = +x/right, +y = down), so we rotate by (heading − base).
-// Anything else would be held upright.
-const SPIN_ICONS = new Set([BALL, BLACK_HOLE]);
+// Anything else (the frog, the battery, the ghost) is held upright.
+const SPIN_ICONS = new Set([BALL, BLACK_HOLE, SAW]);
 const POINT_ICONS: Record<string, number> = {
   [ROCKET]: Math.PI / 4, // nose points down-right
 };
@@ -113,7 +121,7 @@ export function weaponChip(wid: string | undefined, color: string): HTMLCanvasEl
   const key = name + '|' + color;
   let chip = chips.get(key);
   if (chip === undefined) {
-    chip = buildChip(master, color);
+    chip = buildChip(master, color, name === BALL);
     chips.set(key, chip);
   }
   return chip;

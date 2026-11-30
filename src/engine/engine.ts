@@ -1233,9 +1233,9 @@ export class Engine {
       }
       case 'bombard':
         boom();
-        // The opening missile strikes the surface; every one after it bores down through the earth to
-        // dig out dug-in rivals.
-        for (let i = 0; i < 6; i++) this.after(0.2 + i * 0.12, () => { const from = this.pickOne([0, W]), tx = clamp(x + this.rand(-70, 70), 6, W - 6), ty = this.surfaceY(tx); this.spawn({ x: from, y: -20, vx: (tx - from) / 1.4, vy: Math.max(130, (ty + 20) / 1.4), owner: o, age: 1, r: p.r, dmg: p.dmg, bore: i ? 130 : 0, boreR: 5 }); });
+        // The opening missile strikes the surface; every one after it lands within a blast radius of
+        // that strike and bores down through the earth to dig out dug-in rivals.
+        for (let i = 0; i < 6; i++) this.after(0.2 + i * 0.12, () => { const from = this.pickOne([0, W]), tx = clamp(x + this.rand(-30, 30), 6, W - 6), ty = this.surfaceY(tx); this.spawn({ x: from, y: -20, vx: (tx - from) / 1.4, vy: Math.max(130, (ty + 20) / 1.4), owner: o, age: 1, r: p.r, dmg: p.dmg, bore: i ? 130 : 0, boreR: 5 }); });
         break;
       default:
         boom();
