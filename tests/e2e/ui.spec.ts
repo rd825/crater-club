@@ -146,7 +146,7 @@ test('a named tank plays, the result can be shared, and the record counts the ma
   expect(await page.evaluate(() => (window as any).__crater.settings.players[0].name)).toBe('Katya the Ma');
   await page.getByLabel('Seat 1 name').fill('Katya');
   // a one-volley match through the real Start button, so the name travels the real path
-  await page.evaluate(() => { const g = (window as any).__crater; g.saveSettings({ ...g.settings, volleys: 1, deal: 'random', tracer: 'off', confirm: 'off', biome: 'hills', time: 'noon', weather: 'clear' }); });
+  await page.evaluate(() => { const g = (window as any).__crater; g.saveSettings({ ...g.settings, volleys: 1, deal: 'random', tracer: 'off', confirm: 'off', biome: 'hills', time: 'noon', weather: 'clear', mapCode: 'NAMED' }); });
   await page.getByRole('button', { name: 'Start match' }).click();
   await page.waitForFunction(() => (window as any).__crater.engine.canHuman());
   await expect(page.locator('.pcard .pname').first()).toHaveText('Katya');
@@ -154,7 +154,8 @@ test('a named tank plays, the result can be shared, and the record counts the ma
   await page.locator('.act .fire').click();
   const over = page.getByRole('dialog', { name: 'Final result' });
   await expect(over).toBeVisible({ timeout: 60_000 });
-  await expect(over.locator('.final b').first()).toContainText('Katya');
+  // (whoever won: the named tank has its row, under its name)
+  await expect(over.locator('.final b').filter({ hasText: 'Katya' })).toHaveCount(1);
 
   // no share sheet in this browser, so Share copies the result as text
   await page.evaluate(() => { (navigator as any).share = undefined; });
