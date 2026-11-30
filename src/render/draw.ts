@@ -282,7 +282,7 @@ export class Renderer {
         ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.6; ctx.strokeStyle = '#8fd0ff'; ctx.lineWidth = 5; ctx.stroke(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
         ctx.strokeStyle = '#eaf6ff'; ctx.lineWidth = 1.6; ctx.stroke(); ctx.lineCap = 'butt';
       }
-      // Magnablobs / Snow Cone: blue goo clinging to a glued tank.
+      // Magnablobs: blue goo clinging to a glued tank.
       if (t.rooted && t.rooted > 0) {
         ctx.fillStyle = 'rgba(127,208,255,.75)';
         for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.2832 + T; ctx.beginPath(); ctx.arc(t.x + Math.cos(a) * 9, t.y - 5 + Math.sin(a) * 5.5, 3.3, 0, 6.2832); ctx.fill(); }
@@ -316,11 +316,6 @@ export class Renderer {
     }
     ctx.globalAlpha = 1;
     if (S.env.weather === 'fog') { ctx.globalAlpha = 0.6; for (const f of eng.FOG) ctx.drawImage(sp.puff, f.x - f.w / 2, f.y - f.h / 2, f.w, f.h); ctx.globalAlpha = 1; }
-    for (const m of S.smokes) {
-      ctx.globalAlpha = m.turns <= 1 ? 0.6 : 1;
-      for (const q of m.puffs) { ctx.drawImage(sp.puff, m.x + q.dx - q.w / 2, m.y + q.dy - q.h / 2, q.w, q.h); ctx.drawImage(sp.puff, m.x + q.dx - q.w / 2, m.y + q.dy - q.h / 2, q.w, q.h); }
-      ctx.globalAlpha = 1;
-    }
 
     const preview = eng.preview;
     if (preview && S.phase === 'aim' && !S.demo && (S.sandbox || !eng.cur().usedShapes.includes(preview)) && !S.tracerRound) {

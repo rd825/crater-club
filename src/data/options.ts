@@ -1,5 +1,5 @@
 // Setup-screen option lists + default settings + a pure validator.
-// Ports src/a_core.js:128-149 (the localStorage read itself lives in game/settings.ts).
+// Ports src/a_core.js:128-149 (the localStorage read itself lives in game/controller.ts).
 
 import { BIOMES } from './biomes.ts';
 import { MAXP, TYPES, type PlayerType } from '../engine/constants.ts';

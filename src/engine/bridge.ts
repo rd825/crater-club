@@ -2,7 +2,7 @@
 // The browser implements them (React store + WebAudio); tests pass silent stubs.
 // This is the decoupling that lets a whole match run headless and deterministic.
 
-import type { GameOverResult, DraftView, Banner } from './types.ts';
+import type { GameOverResult, DraftView } from './types.ts';
 
 /** Everything the engine wants the UI to reflect. No DOM types leak into the engine. */
 export interface UIBridge {
@@ -12,8 +12,6 @@ export interface UIBridge {
   onAim(): void;
   /** Scores changed. */
   onScores(): void;
-  /** A transient on-canvas banner (or null to clear). */
-  onBanner(b: Banner | null): void;
   /** Rebuild the per-tank score cards (new match / restore). */
   onBuildCards(): void;
   /** Draft screen state changed (or null when leaving the draft). */
@@ -35,6 +33,14 @@ export interface AudioBridge {
   boom(r: number): void;
   splash(): void;
   sizzle(): void;
+  /** A human's turn has opened. */
+  turn(): void;
+  /** A tank started driving. */
+  drive(): void;
+  /** A weapon was taken in the draft. */
+  pick(): void;
+  /** The match ended; `win` is false for a draw or when nobody is left. */
+  over(win: boolean): void;
 }
 
 /** Wall-clock scheduler (the original's setTimeout-based `later`). Injectable so tests can flush timers. */
@@ -53,7 +59,6 @@ export const silentUI: UIBridge = {
   onSync() {},
   onAim() {},
   onScores() {},
-  onBanner() {},
   onBuildCards() {},
   onDraft() {},
   onGameOver() {},
@@ -70,4 +75,8 @@ export const silentAudio: AudioBridge = {
   boom() {},
   splash() {},
   sizzle() {},
+  turn() {},
+  drive() {},
+  pick() {},
+  over() {},
 };

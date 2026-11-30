@@ -24,7 +24,7 @@ import { TIMES } from '../data/times.ts';
 import { WEATHER } from '../data/weather.ts';
 import { LEVELS, type Level } from '../data/levels.ts';
 import type {
-  Game, Grid, Tank, Projectile, MatchConfig, Env, DraftView, GameOverResult, Preview, Part,
+  Game, Grid, Tank, Projectile, MatchConfig, Env, DraftView, GameOverResult, Preview, Part, TankStats,
 } from './types.ts';
 
 /** A no-damage "support" weapon (bubble, hop, dirt): useful, but it can't finish a
@@ -34,6 +34,7 @@ const isSupportWeapon = (id: string): boolean => WEAPONS[id].spec.dmg === 0;
 type Fog = { x: number; y: number; w: number; h: number; v: number };
 type Cloud = { x: number; y: number; v: number; parts: { dx: number; dy: number; w: number; h: number }[] };
 type Solve = { a: number; p: number; miss: number };
+const newStats = (): TankStats => ({ shots: 0, hits: 0, best: 0, kills: 0, taken: 0, cur: 0 });
 
 export class Engine {
   S!: Game;
@@ -128,10 +129,10 @@ export class Engine {
     const teams = !demo && !sandbox && cfg.teams === 'teams' && n >= 4 && n % 2 === 0;
     const W = this.W;
     const g: Game = {
-      demo, sandbox, taken: [], shotDmg: 0, cfg, env, pal: b, sky: TIMES[env.time], g: b.space ? 150 : 300, vel: b.space ? 7 * Math.SQRT1_2 : 7,
+      demo, sandbox, taken: [], shotDmg: 0, stats: cfg.players.map(newStats), cfg, env, pal: b, sky: TIMES[env.time], g: b.space ? 150 : 300, vel: b.space ? 7 * Math.SQRT1_2 : 7,
       health, per: health ? ARSENAL : cfg.volleys, teams, teamOf: cfg.players.map((_p, i) => (teams ? (i < n / 2 ? 0 : 1) : i)),
       tanks: [], live: [], scores: [], shots: [], turn: 0, round: 1, phase: 'aim', wind: 0, lastId: null,
-      projs: [], events: [], parts: [], floats: [], booms: [], bolts: [], props: [], drops: [], holes: [], bombs: [], smokes: [], goos: [], puffs: [], bits: [], sources: [],
+      projs: [], events: [], parts: [], floats: [], booms: [], bolts: [], props: [], drops: [], holes: [], bombs: [], goos: [], puffs: [], bits: [], sources: [],
       flash: 0, shake: 0, time: 0, tickN: 0, settleT: 0, flowT: 0, hazardDone: true, burnDone: true, slowT: 0, z: 1, zx: W / 2, zy: H / 2, dramaAt: 0,
       traces: [], marks: [], tracerRound: !demo && !sandbox, curTrace: [], pool: [], pickTurn: 0, aiPlan: null, banner: null,
       maxHold: 1, precip: null,
@@ -223,7 +224,7 @@ export class Engine {
     if (!S || S.phase !== 'draft') return;
     const c = S.pool[i], who = S.tanks[S.pickTurn];
     if (c.by !== -1 || (!this.legalPick(who, i) && this.anyLegal(who))) return;
-    c.by = S.pickTurn; who.weapons.push(c.id);
+    c.by = S.pickTurn; who.weapons.push(c.id); this.audio.pick();
     S.pickTurn = (S.pickTurn + 1) % S.tanks.length;
     if (S.tanks.every((t) => t.weapons.length >= S.per)) { this.ui.onDraft(null); this.startAim(); return; }
     this.renderDraft(); this.maybeAIPick();
@@ -331,7 +332,7 @@ export class Engine {
     this.regenSources();
     S.phase = 'aim'; S.settleT = 0; S.aiPlan = null; this.armed = false; this.preview = null;
     const t = this.cur(); t.fuel = 2; // usedShapes is NOT reset here — shaping is capped per match, not per turn
-    // Fire damage-over-time (Barrier-Be-Gone / charged residue) bites at the start of the victim's turn.
+    // Fire damage-over-time (Barrier-Be-Gone) bites at the start of the victim's turn.
     if (t.burning && t.burning > 0 && !t.dead) {
       // Rain puts fires out; otherwise the burn bites for 8 and ticks down.
       if (S.precip === 'rain') { t.burning = 0; this.floatText(t, 'doused', '#9fd4f0'); this.smokePuff(t.x, t.y - 12, 10, true); }
@@ -341,17 +342,18 @@ export class Engine {
     t.sel = clamp(t.sel, 0, Math.max(0, t.weapons.length - 1));
     S.banner = S.sandbox ? (S.shotDmg > 0 ? { text: S.shotDmg + ' damage', t: 0, c: t.color } : null) : { text: t.isAI ? t.name + ' takes aim' : t.name + "'s turn", t: 0, c: t.color };
     this.ui.onSync(); this.saveStable();
-    if (t.isAI) this.planAI();
+    if (t.isAI) this.planAI(); else this.audio.turn();
   }
 
   endTurn(): void {
     const S = this.S;
     S.traces[S.turn] = S.curTrace; S.curTrace = []; this.cur().hitLast = 0;
+    // Fold this turn's damage into each tank's tally. Every tank, not just the shooter: a Sticky
+    // Bomb or a mine pays off on a later turn, and still counts as a hit for whoever fired it.
+    for (const st of S.stats) if (st.cur > 0) { st.hits = Math.min(st.shots, st.hits + 1); st.best = Math.max(st.best, st.cur); st.cur = 0; }
     const n = S.tanks.length, prev = S.turn;
     { const pk = S.tanks[prev]; if (pk.rooted && pk.rooted > 0) pk.rooted--; } // glue wears off after the rooted tank's turn
     if (S.sandbox) {
-      for (const m of S.smokes) m.turns--;
-      S.smokes = S.smokes.filter((m) => m.turns > 0);
       S.goos = S.goos.filter((g) => --g.turns > 0);
       for (let i = 1; i <= n; i++) { const k = (prev + i) % n; if (!S.tanks[k].isAI) { S.turn = k; break; } }
       S.round++; this.rollWind(true); this.startAim(); return;
@@ -361,8 +363,6 @@ export class Engine {
       else { S.tracerRound = false; S.turn = 0; }
       this.startAim(); return;
     }
-    for (const m of S.smokes) m.turns--;
-    S.smokes = S.smokes.filter((m) => m.turns > 0);
     S.goos = S.goos.filter((g) => --g.turns > 0);
     if (S.health ? new Set(S.live.map((t) => S.teamOf[t.id])).size <= 1 : S.shots.every((v) => v === 0)) return this.gameOver();
     let next = -1;
@@ -431,9 +431,10 @@ export class Engine {
         name: t.name, color: t.color, isAI: t.isAI,
         sub: (t.isAI ? 'computer' : 'player') + (g.health ? ' · ' + g.scores[t.id] + ' damage dealt' : ''),
         score: g.health ? (t.dead ? 'out' : Math.ceil(t.hp)) : g.scores[t.id],
+        stats: g.stats[t.id],
       })),
     };
-    this.scheduler.set(() => { if (this.S === g) this.ui.onGameOver(result); }, 900);
+    this.scheduler.set(() => { if (this.S === g) { this.audio.over(!!color); this.ui.onGameOver(result); } }, 900);
   }
 
   saveStable(): void {
@@ -441,7 +442,8 @@ export class Engine {
     if (S.demo) { this.stable = {}; return; }
     this.stable = {
       v: 5, seed: S.cfg.seed, cfg: S.cfg, env: S.env, tracer: S.tracerRound, marks: S.marks, grid: grid.encodeGrid(this.G),
-      scores: S.scores.slice(), turn: S.turn, round: S.round, shots: S.shots.slice(), wind: S.wind, props: S.props, bombs: S.bombs, smokes: S.smokes, goos: S.goos, lastId: S.lastId,
+      scores: S.scores.slice(), turn: S.turn, round: S.round, shots: S.shots.slice(), wind: S.wind, props: S.props, bombs: S.bombs, goos: S.goos, lastId: S.lastId,
+      stats: S.stats.map((s) => ({ ...s })),
       tanks: S.tanks.map((t) => ({ x: t.x, y: t.y, angle: t.angle, power: t.power, weapons: t.weapons.slice(), sel: t.sel, fuel: t.fuel, hp: t.hp, dead: t.dead, shield: t.shield, hiccup: t.hiccup, rooted: t.rooted || 0, burning: t.burning || 0, usedShapes: t.usedShapes.slice() })),
     };
   }
@@ -454,8 +456,11 @@ export class Engine {
     S.tracerRound = !!d.tracer;
     this.G = grid.makeGrid(this.W, H); grid.decodeGrid(this.G, d.grid as number[]); this.G.act = [0, 0, this.G.cols - 1, this.G.rows - 1];
     S.scores = d.scores as number[]; S.turn = d.turn as number; S.round = (d.round as number) || 1; S.shots = d.shots as number[]; S.wind = d.wind as number;
-    S.props = (d.props as Game['props']) || []; S.bombs = (d.bombs as Game['bombs']) || []; S.smokes = (d.smokes as Game['smokes']) || []; S.goos = (d.goos as Game['goos']) || []; S.lastId = (d.lastId as string) || null;
+    S.props = (d.props as Game['props']) || []; S.bombs = (d.bombs as Game['bombs']) || []; S.goos = (d.goos as Game['goos']) || []; S.lastId = (d.lastId as string) || null;
     const cfg = d.cfg as MatchConfig, savedTanks = d.tanks as Partial<Tank>[];
+    // `stats` joined the v5 snapshot later; an older save simply starts its tallies from zero.
+    const stats = d.stats as Partial<TankStats>[] | undefined;
+    if (Array.isArray(stats) && stats.length === S.stats.length) S.stats = stats.map((s) => ({ ...newStats(), ...s }));
     S.tanks = savedTanks.map((t, i) => Object.assign(this.mkTank(i, t.x!, cfg.players[i].type, cfg.health), t));
     S.live = S.tanks.filter((t) => !t.dead);
     S.traces = S.tanks.map(() => null);
@@ -561,10 +566,7 @@ export class Engine {
   // ---- firing & projectiles (src/c_play.js:134-202) ----
   private launch(t: Tank, ang: number, pw: number, spec: WeaponSpec, id?: string): Projectile {
     const a = (ang * Math.PI) / 180, sp = spec.straight ? 900 : pw * this.S.vel;
-    const p = Object.assign({ x: t.x + Math.cos(a) * 18, y: t.y - 12 - Math.sin(a) * 18, vx: Math.cos(a) * sp, vy: -Math.sin(a) * sp, owner: t.id, age: 0, startX: t.x, trail: [] as number[], wid: id }, spec) as Projectile;
-    // Bumper Bowling (overcharge): damage scales with the power the shot was fired at.
-    if (p.charge) p.dmg = Math.round(spec.dmg * clamp(pw / 55, 0.45, 2.2));
-    return p;
+    return Object.assign({ x: t.x + Math.cos(a) * 18, y: t.y - 12 - Math.sin(a) * 18, vx: Math.cos(a) * sp, vy: -Math.sin(a) * sp, owner: t.id, age: 0, startX: t.x, trail: [] as number[], wid: id }, spec) as Projectile;
   }
   private spawn(p: Projectile, primary?: boolean): Projectile { p.primary = !!primary; if (!p.trail) p.trail = []; this.S.projs.push(p); return p; }
   private after(delay: number, fn: () => void): void { this.S.events.push({ t: this.S.time + delay, fn }); }
@@ -591,6 +593,7 @@ export class Engine {
     t.pending = null; S.lastId = id;
     const w = WEAPONS[id], sp = w.spec;
     t.sel = clamp(t.sel, 0, Math.max(0, t.weapons.length - 1));
+    if (!sp.self) S.stats[t.id].shots++;
     if (!S.health && !S.sandbox) S.shots[t.id]--;
     S.phase = 'flight'; S.settleT = 0; S.curTrace = []; S.aiPlan = null; S.hazardDone = false;
     const off = 0;
@@ -634,13 +637,12 @@ export class Engine {
   }
 
   private fly(p: Projectile, spec: WeaponSpec, wind: number, g: number): void {
-    const DT = 1 / 120, pvy = p.vy;
+    const DT = 1 / 120;
     if (!spec.straight) { p.vy += g * DT; p.vx += wind * DT; }
-    if (pvy < 0 && p.vy >= 0) { if (spec.boom) p.vx = -p.vx; if (spec.plumb) p.vx = 0; }
     if (spec.chute && p.vy > 0) { if (p.vy > 75) p.vy = 75; p.vx += wind * 2 * DT; p.vx *= 1 - 0.8 * DT; }
     p.x += p.vx * DT; p.y += p.vy * DT;
     // Spin reflects the actual flight: faster as the shot speeds up (gravity), in the travel
-    // direction, reversing whenever the horizontal velocity flips (a bounce or a boomerang's turn).
+    // direction, reversing whenever the horizontal velocity flips (a bounce).
     p.rot = (p.rot || 0) + Math.sign(p.vx || 1) * Math.hypot(p.vx, p.vy) * DT / 50;
     if (spec.walls) { if (p.x < 0 && p.vx < 0) { p.x = -p.x; p.vx *= -0.9; } else if (p.x > this.W && p.vx > 0) { p.x = 2 * this.W - p.x; p.vx *= -0.9; } if (p.y < 0 && p.vy < 0) { p.y = -p.y; p.vy *= -0.9; } } // bounce off side walls AND the ceiling
     if (spec.warp) { if (p.x < 0 || p.x > this.W) { p.x = (p.x + this.W) % this.W; if (p.trail) p.trail.length = 0; } } // Warp Missiles: wrap the screen edges
@@ -668,6 +670,46 @@ export class Engine {
     return l < 0.01 ? [0, -1] : [nx / l, ny / l];
   }
 
+  /** Homing: turn a guided round's velocity toward the nearest rival, preserving its speed. Shared by
+   *  the live projectile step and the AI's shot solver, so the AI aims with the real guidance. */
+  private steer(p: Projectile): void {
+    const DT = 1 / 120, k = this.nearestRival(p.owner, p.x);
+    // Don't chase a tank this ghost round has already pierced (or it would orbit it forever).
+    if (!k || (p.ghost && p.hitIds && p.hitIds.includes(k.id))) return;
+    // Two tiers (see weapons.ts `lock`). LOCK-ON beams (turbo cannon, neutron, howitzer, upheaval)
+    // aim dead-centre and turn firmly for a reliable connect. ASSIST homers (homer, icicles,
+    // mineshaft) aim ABOVE the target's head and steer gently, so they crest hills and drop in
+    // rather than plowing the near slope; mineshaft aims highest, then drills on landing.
+    const aimAbove = p.lock ? 0 : p.kind === 'drill' ? 58 : 20;
+    const dx = k.x - p.x, dy = k.y - 7 - aimAbove - p.y, dist = Math.hypot(dx, dy);
+    if (dist <= 6 || dist >= (p.lock ? 720 : 520)) return;
+    // Steer the whole velocity vector toward the aim point, preserving speed. Lock-on uses a firm
+    // but spike-free turn (the old close-range 90/dist boost made fast beams whip/orbit); assist
+    // uses a light, constant nudge that a well-positioned target can still dodge.
+    const sp = Math.hypot(p.vx, p.vy) || 1;
+    const turn = p.lock ? Math.min(0.2, 5.6 * DT * (1 + 30 / Math.max(150, dist))) : 2.9 * DT;
+    const nvx = p.vx + (dx / dist * sp - p.vx) * turn, nvy = p.vy + (dy / dist * sp - p.vy) * turn, ns = Math.hypot(nvx, nvy) || 1;
+    p.vx = (nvx / ns) * sp; p.vy = (nvy / ns) * sp;
+  }
+
+  /** Leave a surface after a skip / bounce / hop (the counters are already decremented): a frog-style
+   *  hopper springs toward the nearest rival, anything else reflects off the surface normal `n`.
+   *  Shared by impact() and the AI's shot solver. */
+  private rebound(p: Projectile, n: number[], dot: number): void {
+    if (p.hops != null && !p.skip && !p.bounce) {
+      const k = this.nearestRival(p.owner, p.x), dx = k ? k.x - p.x : 0;
+      p.vx = clamp(dx * 0.6, -80, 80); p.vy = -0.83 * this.S.g;
+    } else {
+      const e = p.skip != null ? 0.74 : 0.62;
+      if (dot < 0) { p.vx -= 2 * dot * n[0]; p.vy -= 2 * dot * n[1]; }
+      p.vx *= e; p.vy *= e; if (p.vy > -130) p.vy = -130;
+    }
+    p.x += n[0] * 5; p.y += n[1] * 5; p.age = 1;
+  }
+
+  /** A roller touches down: it keeps part of its horizontal speed and starts following the ground. */
+  private startRoll(p: Projectile): void { p.rolling = true; p.rollT = 0; p.rv = clamp(p.vx * 0.6, -280, 280); p.y = this.floorBelow(p.x, p.y - 8) - 3; }
+
   private stepProj(p: Projectile): void {
     const DT = 1 / 120, S = this.S;
     p.age += DT;
@@ -677,27 +719,7 @@ export class Engine {
     if (p.wormT != null) return this.wormStep(p);
     if (p.kind === 'spinlaser') return this.spinStep(p);
     const pvy = p.vy;
-    if (p.homing) {
-      const k = this.nearestRival(p.owner, p.x);
-      // Don't chase a tank this ghost round has already pierced (or it would orbit it forever).
-      if (k && !(p.ghost && p.hitIds && p.hitIds.includes(k.id))) {
-        // Two tiers (see weapons.ts `lock`). LOCK-ON beams (turbo cannon, neutron, howitzer,
-        // upheaval) aim dead-centre and turn firmly for a reliable connect. ASSIST homers (homer,
-        // icicles, mineshaft) aim ABOVE the target's head and steer gently, so they crest hills and
-        // drop in rather than plowing the near slope; mineshaft aims highest, then drills on landing.
-        const aimAbove = p.lock ? 0 : p.kind === 'drill' ? 58 : 20;
-        const dx = k.x - p.x, dy = k.y - 7 - aimAbove - p.y, dist = Math.hypot(dx, dy);
-        if (dist > 6 && dist < (p.lock ? 720 : 520)) {
-          // Steer the whole velocity vector toward the aim point, preserving speed. Lock-on uses a
-          // firm but spike-free turn (the old close-range 90/dist boost made fast beams whip/orbit);
-          // assist uses a light, constant nudge that a well-positioned target can still dodge.
-          const sp = Math.hypot(p.vx, p.vy) || 1;
-          const turn = p.lock ? Math.min(0.2, 5.6 * DT * (1 + 30 / Math.max(150, dist))) : 2.9 * DT;
-          const nvx = p.vx + (dx / dist * sp - p.vx) * turn, nvy = p.vy + (dy / dist * sp - p.vy) * turn, ns = Math.hypot(nvx, nvy) || 1;
-          p.vx = (nvx / ns) * sp; p.vy = (nvy / ns) * sp;
-        }
-      }
-    }
+    if (p.homing) this.steer(p);
     this.fly(p, p, S.wind, S.g);
     // Energy/beam weapons trace a bright bolt along their path so they read as a beam, not a shell.
     if (p.beam && S.tickN % 2 === 0) S.bolts.push({ pts: [p.x - p.vx / 40, p.y - p.vy / 40, p.x, p.y], t: 0, c: p.ghost ? '#cfeaff' : '#ffe39a', straight: true });
@@ -735,25 +757,35 @@ export class Engine {
     if (hit) this.impact(p, hit);
   }
 
-  private rollStep(p: Projectile): void {
+  /** One tick of a roller's ground travel. Returns where it goes off (with the tank it ran into, if
+   *  any; `dud` = it rolled off the map and just vanishes), or null while it is still rolling.
+   *  Shared by the live step and the AI's shot solver. */
+  private rollMove(p: Projectile): { x: number; y: number; tank: Tank | null; dud?: boolean } | null {
     const DT = 1 / 120, S = this.S, W = this.W;
     p.rollT = (p.rollT || 0) + DT;
     const f0 = this.floorBelow(clamp(p.x - 3, 0, W - 1), p.y - 8), f1 = this.floorBelow(clamp(p.x + 3, 0, W - 1), p.y - 8), slope = clamp((f1 - f0) / 6, -2.5, 2.5);
     p.rv = (p.rv || 0) + slope * 520 * DT; p.rv *= 1 - (S.env.weather === 'snow' ? 2.4 : 0.6) * DT;
     const nx = p.x + p.rv * DT, dir = Math.sign(p.rv) || 1;
-    if (nx < 2 || nx > W - 3) { p.dead = true; return; }
+    if (nx < 2 || nx > W - 3) return { x: p.x, y: p.y, tank: null, dud: true };
     if (this.solidAt(nx + dir * 4, p.y - 7)) p.rv *= -0.4; else { p.rollDist = (p.rollDist || 0) + Math.abs(nx - p.x); p.x = nx; }
     p.rot = (p.rot || 0) + (p.rv || 0) * DT / 14; // roll without slipping: spin tracks ground speed, reverses on a bounce
+    const f = this.floorBelow(p.x, p.y - 8);
+    if (this.liquidAt(p.x, f + 1)) return { x: p.x, y: f, tank: null };
+    p.y = f - 3 < p.y ? f - 3 : Math.min(f - 3, p.y + 340 * DT);
+    for (const k of S.live) if (Math.abs(p.x - k.x) < 13 && Math.abs(p.y - (k.y - 7)) < 14) return { x: k.x, y: k.y - 7, tank: k };
+    if ((p.rollT || 0) > (p.life || 4) || ((p.rollT || 0) > 0.6 && Math.abs(p.rv || 0) < 6 && p.y >= f - 4)) return { x: p.x, y: p.y, tank: null };
+    return null;
+  }
+
+  private rollStep(p: Projectile): void {
+    const end = this.rollMove(p);
+    if (!end) return;
+    p.dead = true;
+    if (end.dud) return;
     // Bumper Bowling (rollpow): the farther it has rolled — building momentum down hills — the harder
     // it hits, from 0.45× at a dud roll up to 2.4× after a long descent.
     const dmg = p.rollpow ? Math.round(p.dmg * clamp(0.45 + (p.rollDist || 0) / 240, 0.45, 2.4)) : p.dmg;
-    const f = this.floorBelow(p.x, p.y - 8);
-    if (this.liquidAt(p.x, f + 1)) { p.dead = true; this.explode(p.x, f, p.r, dmg, p.owner); return; }
-    p.y = f - 3 < p.y ? f - 3 : Math.min(f - 3, p.y + 340 * DT);
-    for (const k of S.live) {
-      if (Math.abs(p.x - k.x) < 13 && Math.abs(p.y - (k.y - 7)) < 14) { p.dead = true; this.explode(k.x, k.y - 7, p.r, dmg, p.owner); return; }
-    }
-    if ((p.rollT || 0) > (p.life || 4) || ((p.rollT || 0) > 0.6 && Math.abs(p.rv || 0) < 6 && p.y >= f - 4)) { p.dead = true; this.explode(p.x, p.y, p.r, dmg, p.owner); }
+    this.explode(end.x, end.y, p.r, dmg, p.owner);
   }
 
   private moleStep(p: Projectile): void {
@@ -816,18 +848,10 @@ export class Engine {
         else { p.skip = (p.skip || 0) - 1; if (wet) this.debris(x, y, 12, WATERC); else this.carve(x, y, 16, 0.5); this.audio.pop(); }
         if (p.battery) { this.bolt(x, y - 70, x, y, '#bfe8ff'); this.explode(x, y, 18, 7, o, true); this.audio.zap(); } // Battery: lightning at each hop
         if (p.zap) { const zk = this.nearestRival(o, x); if (zk) { this.bolt(x, y, zk.x, zk.y - 7, '#bfe8ff'); this.hurt(zk, 6, o); } this.audio.zap(); } // Zap Stix / Sparkatron / Rebound
-        if (p.hops != null && !p.skip && !p.bounce) {
-          const k = this.nearestRival(o, p.x), dx = k ? k.x - p.x : 0;
-          p.vx = clamp(dx * 0.6, -80, 80); p.vy = -0.83 * S.g;
-        } else {
-          const e = p.skip != null ? 0.74 : 0.62;
-          if (dot < 0) { p.vx -= 2 * dot * n[0]; p.vy -= 2 * dot * n[1]; }
-          p.vx *= e; p.vy *= e; if (p.vy > -130) p.vy = -130;
-        }
-        p.x += n[0] * 5; p.y += n[1] * 5; p.age = 1; return;
+        this.rebound(p, n, dot); return;
       }
       if (!wet) {
-        if (p.roll) { p.rolling = true; p.rollT = 0; p.rv = clamp(p.vx * 0.6, -280, 280); p.y = this.floorBelow(p.x, p.y - 8) - 3; return; }
+        if (p.roll) { this.startRoll(p); return; }
         if (p.pierce && !p.pierced) { p.pierced = true; p.pierceT = 0.2; p.vx *= 0.6; p.vy *= 0.6; return; }
         if (p.kind === 'mole' || p.kind === 'saw') { p.moling = true; p.moleT = 0; p.dir = Math.sign(p.vx) || 1; p.deep = p.y + 26; if (p.kind === 'saw') p.y -= 4; return; }
         if (p.kind === 'worm') { p.wormT = 0; p.dir = Math.sign(p.vx) || 1; p.deep = p.y + 24; return; }
@@ -993,10 +1017,6 @@ export class Engine {
         boom();
         for (let i = 0; i < 4; i++) this.after(0.3 + i * 0.3, () => lightning(clamp(x + this.rand(-125, 125), 6, W - 6), 34, 15));
         break;
-      case 'smoke':
-        S.smokes.push({ x, y: y - 34, r: 150, turns: S.live.length * 2, puffs: Array.from({ length: 16 }, () => ({ dx: this.rand(-120, 120), dy: this.rand(-50, 34), w: this.rand(170, 260), h: this.rand(100, 150) })) });
-        this.audio.thud();
-        break;
       case 'prism': {
         const ex = x, ey = Math.max(30, y - 90);
         S.booms.push({ x: ex, y: ey, r: 18, t: 0, c: this.colorOf(o), soft: true }); this.audio.zap();
@@ -1053,16 +1073,13 @@ export class Engine {
       }
       case 'build': {
         const tc = (x0: number, y0: number, x1: number, y1: number) => grid.touch(this.G, (x0 / CELL) | 0, (y0 / CELL) | 0, (x1 / CELL) | 0, (y1 / CELL) | 0);
-        if (p.bd === 'concrete') { this.fillCells(x - 26, y - 46, x + 26, y + 6, BUILT, grid.notSolid); tc(x - 28, y - 48, x + 28, y + 8); boom(); }
-        else if (p.bd === 'sandstone') { this.blob(x, y, 34, 24, STONE, (c) => c === AIR || c === LOOSE); tc(x - 36, y - 26, x + 36, y + 26); boom(); }
+        if (p.bd === 'sandstone') { this.blob(x, y, 34, 24, STONE, (c) => c === AIR || c === LOOSE); tc(x - 36, y - 26, x + 36, y + 26); boom(); }
         else if (p.bd === 'towers') { for (const dd of [-40, 40]) { this.fillCells(x + dd - 9, y - 52, x + dd + 9, y + 4, BUILT, grid.notSolid); tc(x + dd - 11, y - 54, x + dd + 11, y + 6); this.spawn({ x: x + dd, y: y - 54, vx: this.rand(-20, 20), vy: -this.rand(180, 240), owner: o, age: 0, safeAll: true, r: 24, dmg: p.dmg }); } boom(); }
-        else if (p.bd === 'snowcone') { const kk = tank || this.nearestRival(o, x); if (kk) { for (const dd of [-16, 16]) this.fillCells(kk.x + dd - 7, kk.y - 46, kk.x + dd + 7, kk.y + 2, BUILT, grid.notSolid); this.fillCells(kk.x - 18, kk.y - 48, kk.x + 18, kk.y - 40, BUILT, grid.notSolid); tc(kk.x - 20, kk.y - 50, kk.x + 20, kk.y + 4); if (!this.sameTeam(kk.id, o)) this.hurt(kk, p.dmg, o); } S.booms.push({ x, y, r: 20, t: 0, c: '#bfe8ff', soft: true }); this.audio.thud(); }
         break;
       }
       case 'carve': {
         const g = this.G.g, cols = this.G.cols, rows = this.G.rows;
-        if (p.cv === 'spikepit') { this.blob(x, y + 30, 26, 44, AIR, () => true); grid.touch(this.G, ((x - 28) / CELL) | 0, (y / CELL) | 0, ((x + 28) / CELL) | 0, ((y + 72) / CELL) | 0); this.explode(x, y, p.r, p.dmg, o, true); this.audio.thud(); }
-        else if (p.cv === 'strip') {
+        if (p.cv === 'strip') {
           // A wide sheet of sand peels the top off the ground and scours every tank standing on it.
           const c0 = Math.max(0, ((x - 150) / CELL) | 0), c1 = Math.min(cols - 1, ((x + 150) / CELL) | 0);
           for (let c = c0; c <= c1; c++) { let r = 0; while (r < rows && !SOLID[g[r * cols + c]]) r++; for (let k = r; k < r + 8 && k < rows; k++) if (g[k * cols + c] !== ROCK) g[k * cols + c] = AIR; }
@@ -1191,10 +1208,12 @@ export class Engine {
     const friendly = owner >= 0 && this.sameTeam(k.id, owner);
     if (owner >= 0 && !friendly) S.shotDmg += amt;
     S.taken[k.id] = (S.taken[k.id] || 0) + amt;
+    S.stats[k.id].taken += amt;
+    if (owner >= 0 && !friendly) S.stats[owner].cur += amt;
     if (S.health) {
       k.hp -= amt; if (owner >= 0 && !friendly) S.scores[owner] += amt;
       this.floatText(k, '−' + amt, k.color);
-      if (k.hp <= 0) this.kill(k);
+      if (k.hp <= 0) { if (owner >= 0 && !friendly) S.stats[owner].kills++; this.kill(k); }
     } else {
       const who = owner < 0 ? k.id : owner, gain = owner >= 0 && !friendly;
       S.scores[who] += gain ? amt : -amt;
@@ -1267,6 +1286,7 @@ export class Engine {
     t.moveLeft = S.env.weather === 'snow' ? 26 : 40; t.moveDir = dir; // deep snow bogs the treads
     for (const k of S.tanks) k.rangeN = 0;
     S.traces[t.id] = null;
+    this.audio.drive();
     return true;
   }
   private stepTank(t: Tank): void {
@@ -1318,25 +1338,83 @@ export class Engine {
   }
 
   // ---- AI (src/d_ai_loop.js:2-125) ----
+  /** Fly one imagined shot for the AI and report where it ends up. It follows the weapon's real
+   *  flight — guidance, wall bounces, boring, skips and hops, a roller's run along the ground — by
+   *  calling the same helpers the live projectile step uses, on a scratch projectile. Nothing here
+   *  touches the terrain or draws from the RNG. */
   private simShot(t: Tank, ang: number, pw: number, spec: WeaponSpec): { x: number; y: number; tank: Tank | null } | null {
-    const DT = 1 / 120, a = (ang * Math.PI) / 180, sp = spec.straight ? 900 : pw * this.S.vel, wind = this.S.wind, g = this.S.g;
-    const q: Projectile = { x: t.x + Math.cos(a) * 18, y: t.y - 12 - Math.sin(a) * 18, vx: Math.cos(a) * sp, vy: -Math.sin(a) * sp, owner: t.id, age: 0, r: spec.r, dmg: spec.dmg };
-    let age = 0, bore = spec.bore || 0;
+    const DT = 1 / 120, wind = this.S.wind, g = this.S.g, q = this.launch(t, ang, pw, spec);
+    const runner = spec.kind === 'mole' || spec.kind === 'saw' || spec.kind === 'worm';
+    let bore = spec.bore || 0;
     for (let i = 0; i < 2400; i++) {
-      age += DT; this.fly(q, spec, wind, g);
-      const hit = this.hitAt(q.x, q.y, age, t.id, false);
+      q.age += DT;
+      if (q.rolling) { const end = this.rollMove(q); if (!end) continue; return end.dud ? null : end; }
+      if (spec.homing) this.steer(q);
+      this.fly(q, spec, wind, g);
+      const hit = this.hitAt(q.x, q.y, q.age, t.id, false);
       if (hit === OOB) return null;
       if (hit === GROUND || hit === LIQ) {
         if (spec.ghost) continue;
         if (hit === GROUND && bore > 0) { bore -= Math.hypot(q.vx, q.vy) * DT; continue; }
+        const wet = hit === LIQ;
+        if ((q.skip || 0) > 0 || (!wet && (q.hops || 0) > 0)) {
+          const n = wet ? [0, -1] : this.normalAt(q.x, q.y), dot = q.vx * n[0] + q.vy * n[1];
+          if ((q.hops || 0) > 0 && !wet) q.hops = (q.hops || 0) - 1; else q.skip = (q.skip || 0) - 1;
+          this.rebound(q, n, dot); continue;
+        }
+        if (!wet && spec.roll) { this.startRoll(q); continue; }
+        if (!wet && runner) return this.simRunner(q, spec, t);
         return { x: q.x, y: q.y, tank: null };
       }
-      if (hit) return { x: (hit as Tank).x, y: (hit as Tank).y - 7, tank: hit as Tank };
+      // A guided round never strikes its own firer (see stepProj) — it passes through.
+      if (hit && !(spec.homing && hit.id === t.id)) return { x: hit.x, y: hit.y - 7, tank: hit };
     }
     return null;
   }
 
-  private aiSolve(me: Tank, tx: number, ty: number, foe: Tank | null, spec: WeaponSpec): Solve {
+  /** Where a burrowing / grinding round (mole, saw, the worms) ends up once it has touched down at
+   *  `q`. Mostly an estimate of moleStep / wormStep rather than a replay (those carve as they go),
+   *  but enough for the AI to land on the near side of its target and let the round run in. */
+  private simRunner(q: Projectile, spec: WeaponSpec, me: Tank): { x: number; y: number; tank: Tank | null } {
+    const dir = Math.sign(q.vx) || 1, x0 = q.x, y0 = q.y, wm = spec.wm, W = this.W;
+    if (wm === 'wiggle' || wm === 'boring') {
+      // Both steer for the rival nearest the landing point: Wiggle Worm from either side, Boring
+      // Missiles only while that rival is still ahead of them.
+      // (Boring Missiles could run ~250px, but they come as a loose barrage that erupts with a small
+      // blast, so count on well under that.)
+      const reach = wm === 'wiggle' ? 340 : 160, k = this.nearestRival(me.id, x0);
+      const d = k ? (wm === 'wiggle' ? Math.abs(k.x - x0) : (k.x - x0) * dir) : -1;
+      if (k && d >= 0 && d <= reach) return { x: k.x, y: k.y - 7, tank: k };
+      const run = wm === 'wiggle' ? (k ? Math.sign(k.x - x0) : dir) * reach : dir * (d < 0 ? 96 : reach);
+      return { x: clamp(x0 + run, 4, W - 4), y: y0, tank: null };
+    }
+    if (wm === 'booster') {
+      // Booster Worm ignores the terrain (it flies and digs alike), so its weave can be replayed
+      // exactly: wormStep's motion and tank test, minus the carving.
+      const DT = 1 / 120;
+      let x = x0, y = y0;
+      for (let tt = DT; tt <= 2.2; tt += DT) {
+        const tg = this.nearestRival(me.id, x);
+        x += (dir * 240 + (tg ? clamp(tg.x - x, -90, 90) : 0)) * DT; y += Math.sin(tt * 6) * 120 * DT;
+        if (x < 3 || x > W - 4) break;
+        for (const k of this.S.live) if ((k.id !== me.id || tt >= 0.3) && Math.abs(k.x - x) < 11 && Math.abs(k.y - 6 - y) < 34) return { x: k.x, y: k.y - 7, tank: k };
+      }
+      return { x: clamp(x, 4, W - 4), y, tank: null };
+    }
+    // Mole and saw hold their heading, and each can only reach a tank inside its own height band:
+    // the mole runs ~26px under where it landed, the saw rides the surface and can drop but not climb.
+    const reach = spec.kind === 'mole' ? 290 : 310;
+    let best: Tank | null = null, bd = reach;
+    for (const k of this.S.live) {
+      if (k.id === me.id) continue;
+      const d = (k.x - x0) * dir, dy = k.y - y0;
+      if (d < 0 || d > bd) continue;
+      if (spec.kind === 'mole' ? dy > -14 && dy < 78 : dy > -24 && dy < 1.5 * d + 20) { bd = d; best = k; }
+    }
+    return best ? { x: best.x, y: best.y - 7, tank: best } : { x: clamp(x0 + dir * reach, 4, W - 4), y: y0, tank: null };
+  }
+
+  private aiSolve(me: Tank, tx: number, ty: number, foe: Tank | null, spec: WeaponSpec, robust = false): Solve {
     const S = this.S, hits: Solve[] = [], safe = (spec.danger || spec.r || 25) + 30;
     let best: Solve = { a: me.angle, p: me.power, miss: 1e9 };
     const consider = (a: number, p: number) => {
@@ -1360,7 +1438,16 @@ export class Engine {
     // planning frames peak at ~6ms and are not the e2e bottleneck; match length is. If AI solve
     // ever needs to come off the main thread, move it to a Web Worker (no outcome change).
     for (let a = 6; a <= 174; a += 3) for (let p = 16; p <= 100; p += 3) consider(a, p);
-    if (hits.length) return this.pickOne(hits);
+    if (hits.length) {
+      if (!robust) return this.pickOne(hits);
+      // A weapon with its own flight (guidance, a roll, a skip) hits from an irregular patch of
+      // angle/power settings. Aim for the middle of that patch — the hits with the most hitting
+      // neighbours on the search grid — so the AI's aiming error still lands inside it.
+      const key = (h: Solve) => h.a * 1000 + h.p, set = new Set(hits.map(key));
+      const near = hits.map((h) => { let n = 0; for (const da of [-3, 0, 3]) for (const dp of [-3, 0, 3]) if (set.has((h.a + da) * 1000 + h.p + dp)) n++; return n; });
+      const top = Math.max(...near);
+      return this.pickOne(hits.filter((_h, i) => near[i] === top));
+    }
     const c = best;
     for (let a = c.a - 3; a <= c.a + 3; a += 0.5) for (let p = c.p - 3; p <= c.p + 3; p += 0.5) consider(clamp(a, 0, 180), clamp(p, 5, 100));
     return best;
@@ -1386,11 +1473,11 @@ export class Engine {
       if (s.roll || s.kind === 'sauce' || s.kind === 'geyser') v += pit ? 2 : hill ? -3 : 0;
       if (s.kind === 'dirt') v += covered ? -4 : 1.5;
       if (covered) v += s.kind === 'drill' || s.pierce || s.ghost || s.kind === 'mole' || s.bore ? 3 : (s.r >= 60 ? 1.5 : -1.5);
-      if (s.plumb || s.ghost) v += pit ? 2.5 : 0;
+      if (s.ghost) v += pit ? 2.5 : 0;
       if (s.kind === 'arc' || s.kind === 'hole') v += crowd ? 2.5 : 0;
       if (s.kind === 'steal') v += S.health || S.scores[foe.id] >= 15 ? 1.5 : -1;
       if (s.self === 'bubble') v += me.hitLast >= 14 && !me.shield ? 4 : -3;
-      else if (s.self || s.kind === 'hop' || s.kind === 'smoke') v -= 4;
+      else if (s.self || s.kind === 'hop') v -= 4;
       if (s.kind === 'shove' || s.kind === 'glue') v += 1.5; // reliable control weapons
       if (s.kind === 'well' || s.kind === 'bombard' || s.kind === 'quake') v += crowd ? 2.5 : 0.5;
       if (v > bv) { bv = v; bi = i; }
@@ -1431,13 +1518,15 @@ export class Engine {
           let tx = this.rand(60, W - 60);
           for (let i = 0; i < 8 && S.live.some((k) => Math.abs(k.x - tx) < 90); i++) tx = this.rand(60, W - 60);
           sol = this.aiSolve(me, tx, this.surfaceY(tx), null, spec);
-        } else if (spec.straight || spec.boom || spec.plumb || spec.chute || spec.walls || spec.ghost || spec.bore) {
-          const s2 = this.aiSolve(me, foe.x, foe.y - 7, foe, spec); if (s2.miss < 4000) sol = s2;
+        } else if (spec.straight || spec.chute || spec.walls || spec.ghost || spec.bore || spec.homing || spec.roll || spec.skip || spec.hops || spec.warp || spec.kind === 'mole' || spec.kind === 'saw' || spec.kind === 'worm') {
+          // These don't fly like the Shell the target was chosen with, so solve again with the
+          // weapon's own flight (simShot models each of them).
+          const s2 = this.aiSolve(me, foe.x, foe.y - 7, foe, spec, true); if (s2.miss < 4000) sol = s2;
         }
         if (me.lastFoe !== foe.id) { me.rangeN = 0; me.lastFoe = foe.id; }
-        const k = Math.max(L.floor, Math.pow(L.learn, me.rangeN)), blind = S.smokes.some((m) => Math.abs(m.x - foe.x) < m.r) ? 3.5 : 0;
-        a = clamp(sol.a + this.gauss() * (L.sa * k * (spec.straight ? 0.5 : 1) + blind), 0, 180);
-        p = clamp(sol.p + this.gauss() * (L.sp * k + blind), 5, 100);
+        const k = Math.max(L.floor, Math.pow(L.learn, me.rangeN));
+        a = clamp(sol.a + this.gauss() * (L.sa * k * (spec.straight ? 0.5 : 1)), 0, 180);
+        p = clamp(sol.p + this.gauss() * (L.sp * k), 5, 100);
         me.rangeN++;
       }
       g.aiPlan = { a0: me.angle, p0: me.power, a, p, t: 0, dur: g.demo ? 0.6 : 1 };
@@ -1584,14 +1673,18 @@ export class Engine {
   arm(): void { this.armed = true; this.audio.arm(); }
   unarm(): void { this.armed = false; }
 
-  /** Test helper: load `id` on the current tank and (for ballistic weapons) aim a solving shot at `target`. */
-  loadAndAim(id: string, target: Tank | null): void {
+  /** Test helper: load `id` on the current tank and (for ballistic weapons) aim a solving shot at
+   *  `target`. Returns the solver's predicted miss distance (0 = it expects a direct hit), or null
+   *  when nothing was aimed. */
+  loadAndAim(id: string, target: Tank | null): number | null {
     const me = this.cur();
     me.weapons = [id]; me.sel = 0; me.pending = null;
     const spec = WEAPONS[id].spec;
     if (target && !spec.self && !spec.tracer) {
       const sol = this.aiSolve(me, target.x, target.y - 7, target, this.specOf(me, id));
       me.angle = clamp(sol.a, 0, 180); me.power = clamp(sol.p, 5, 100);
+      return sol.miss;
     }
+    return null;
   }
 }

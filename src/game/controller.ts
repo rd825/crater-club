@@ -6,7 +6,7 @@ import { realScheduler, type UIBridge } from '../engine/bridge.ts';
 import { H, AMIN, AMAX } from '../engine/constants.ts';
 import { SHAPES, type ShapeTool } from '../data/shapes.ts';
 import type { MatchConfig, DraftView, GameOverResult, Tank } from '../engine/types.ts';
-import { WebAudio } from '../audio/sound.ts';
+import { WebAudio, VOLUMES, type Volume } from '../audio/sound.ts';
 import { Renderer } from '../render/draw.ts';
 import { Store } from './store.ts';
 import { DEFAULT_SETTINGS, validateSettings, type Settings } from '../data/options.ts';
@@ -30,20 +30,23 @@ export class GameController {
   private last = 0;
   private dragging = false;
   private attached = false;
-  /** Keyboard-highlighted shaping tool (Q/E cycle it, Enter applies it). */
+  /** Keyboard-highlighted shaping tool (A/D cycle it, Enter applies it). */
   selTool: ShapeTool = 'dig';
+  /** The tool a touch user tapped once (previewing); a second tap on it applies. */
+  private touchTool: string | null = null;
   private booted = false;
   private lastPersisted: unknown = null;
 
   constructor() {
     this.settings = this.loadSettings();
     // Restore the saved sound on/off preference before any audio starts.
-    try { if (localStorage.getItem(SOUND_KEY) === 'off') this.audio.soundOn = false; } catch { /* ignore */ }
+    // (The key used to hold just 'on' / 'off'; 'on' and anything unrecognised mean full volume.)
+    try { const v = localStorage.getItem(SOUND_KEY) as Volume | null; if (v && VOLUMES.includes(v)) this.audio.volume = v; } catch { /* ignore */ }
+    this.store.soundState = this.audio.state;
     const ui: UIBridge = {
       onSync: () => this.store.bump(),
       onAim: () => this.store.bump(),
       onScores: () => this.store.bump(),
-      onBanner: () => {},
       onBuildCards: () => this.store.bump(),
       onDraft: (v: DraftView | null) => { this.store.draftView = v; this.store.overlay = v ? 'draft' : this.store.overlay === 'draft' ? null : this.store.overlay; this.store.bump(); },
       onGameOver: (r: GameOverResult) => { this.clearResume(); this.store.overResult = r; this.store.overlay = 'over'; this.store.bump(); },
@@ -82,10 +85,10 @@ export class GameController {
   }
 
   // ---- sound ----
-  /** Toggle sound and persist the choice (backlog: persist sound on/off). */
-  toggleSound(): void {
-    this.audio.toggle();
-    try { localStorage.setItem(SOUND_KEY, this.audio.soundOn ? 'on' : 'off'); } catch { /* ignore */ }
+  /** Step the volume (high → mid → low → off → high) and persist the choice. */
+  cycleSound(): void {
+    this.audio.cycleVolume();
+    try { localStorage.setItem(SOUND_KEY, this.audio.volume); } catch { /* ignore */ }
   }
 
   // ---- local resume (persist the last saveStable snapshot to localStorage) ----
@@ -134,6 +137,12 @@ export class GameController {
     this.startLoop();
   }
 
+  /** A real match (not the menu demo, not finished) is on the field, so leaving it loses progress. */
+  inLiveMatch(): boolean {
+    const S = this.engine.S;
+    return !!S && !S.demo && S.phase !== 'over';
+  }
+
   showMenu(): void {
     // a live demo match plays behind the menu
     this.engine.newGame(this.engine.demoCfg(), true);
@@ -180,6 +189,12 @@ export class GameController {
     ro.observe(stage);
     window.addEventListener('resize', this.resize);
     for (const ev of ['pointerdown', 'keydown', 'touchend'] as const) window.addEventListener(ev, () => this.audio.wake(), { capture: true, passive: true });
+    // Interface tick on any button / select / disclosure press. Fire has its own sound, and the
+    // Sound button is skipped so stepping the volume down isn't answered at the old level.
+    window.addEventListener('click', (e) => {
+      const el = (e.target as Element | null)?.closest?.('button, select, summary');
+      if (el && !el.matches('.fire, .sound')) this.audio.click();
+    }, { capture: true, passive: true });
     window.addEventListener('keydown', this.onKey);
     cv.addEventListener('pointerdown', this.onPointerDown);
     cv.addEventListener('pointermove', this.onPointerMove);
@@ -251,7 +266,19 @@ export class GameController {
     this.selTool = tool as ShapeTool;
     this.unarm(); this.engine.doShape(this.engine.cur(), tool);
   }
-  /** Q/E: move the highlight across the shaping tools (does not apply). */
+  /** Touch has no hover, so a tap can't preview-then-commit the way a mouse does: the first tap
+   *  highlights the tool and draws its preview, a second tap on the same tool applies it. */
+  tapTool(tool: string): void {
+    if (!this.canHuman()) return;
+    if (this.touchTool === tool && this.engine.preview === tool) { this.touchTool = null; this.shapeNow(tool); return; }
+    this.selTool = tool as ShapeTool;
+    this.touchTool = tool;
+    this.unarm(); this.engine.setPreview(tool);
+    this.store.bump();
+  }
+  /** True while a touch-selected tool is showing its preview and waiting for the confirming tap. */
+  toolPending(tool: string): boolean { return this.touchTool === tool && this.engine.preview === tool; }
+  /** A/D: move the highlight across the shaping tools (does not apply). */
   cycleTool(d: number): void {
     if (!this.canHuman()) return;
     const keys = Object.keys(SHAPES) as ShapeTool[];

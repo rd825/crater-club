@@ -53,7 +53,6 @@ export function capturingUI(): CapturingUI {
     onSync() { ui.syncs++; },
     onAim() {},
     onScores() {},
-    onBanner() {},
     onBuildCards() {},
     onDraft(_v: DraftView | null) { ui.drafts++; },
     onGameOver(r: GameOverResult) { ui.over = r; },

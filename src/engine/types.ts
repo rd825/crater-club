@@ -5,8 +5,6 @@ import type { Biome } from '../data/biomes.ts';
 import type { TimeOfDay } from '../data/times.ts';
 import type { WeaponSpec } from '../data/weapons.ts';
 import type { PlayerType } from './constants.ts';
-import type { Rng } from './rng.ts';
-import type { UIBridge, AudioBridge } from './bridge.ts';
 
 /** Simulation-only ground grid (no canvas / render caches — those live in the render layer). */
 export interface Grid {
@@ -90,9 +88,9 @@ export interface Tank {
   dead: boolean;
   shield: number;
   hiccup: boolean;
-  /** Turns the tank is glued in place and can't drive (Magnablobs, Snow Cone). */
+  /** Turns the tank is glued in place and can't drive (Magnablobs). */
   rooted?: number;
-  /** Turns of fire damage-over-time remaining (Barrier-Be-Gone, charged residue). */
+  /** Turns of fire damage-over-time remaining (Barrier-Be-Gone). */
   burning?: number;
   /** While being dragged by Danger Rope: the id of the tank reeling it in (drawn as a live rope). */
   tetherFrom?: number;
@@ -210,13 +208,6 @@ export interface Bomb {
   /** Draw a lightning/zap flourish on detonation (Electric Putty, Grenade Towers). */
   zap?: boolean;
 }
-export interface Smoke {
-  x: number;
-  y: number;
-  r: number;
-  turns: number;
-  puffs: { dx: number; dy: number; w: number; h: number }[];
-}
 /** A Gamma Goo puddle: a radioactive green pool that burns a tank ending its turn in it. */
 export interface Goo {
   x: number;
@@ -239,6 +230,21 @@ export interface Mark {
   x: number;
   y: number;
   lab: number;
+}
+/** One tank's running match tallies, shown on the final screen and carried in the resume snapshot. */
+export interface TankStats {
+  /** Real (non-tracer) shots fired with a weapon that launches something. */
+  shots: number;
+  /** Of those, how many damaged at least one rival (counted per turn, never more than `shots`). */
+  hits: number;
+  /** The most damage it did to rivals in a single turn. */
+  best: number;
+  /** Rivals it knocked out (health mode). */
+  kills: number;
+  /** Total damage it has taken, from any source. */
+  taken: number;
+  /** Damage it has done to rivals this turn (folded into hits / best when the turn ends). */
+  cur: number;
 }
 export interface Banner {
   text: string;
@@ -274,6 +280,8 @@ export interface Game {
   sandbox: boolean;
   taken: number[];
   shotDmg: number;
+  /** Per-tank match tallies for the final screen (indexed by tank id). */
+  stats: TankStats[];
   cfg: MatchConfig;
   env: Env;
   pal: Biome;
@@ -304,7 +312,6 @@ export interface Game {
   drops: Drop[];
   holes: Hole[];
   bombs: Bomb[];
-  smokes: Smoke[];
   goos: Goo[];
   puffs: Puff[];
   bits: Bit[];
@@ -351,19 +358,5 @@ export interface DraftView {
 export interface GameOverResult {
   title: string;
   color: string;
-  rows: { name: string; color: string; isAI: boolean; sub: string; score: string | number }[];
-}
-
-/** The engine context threaded through the free functions (mirrors the original shared scope). */
-export interface Ctx {
-  S: Game;
-  G: Grid;
-  W: number;
-  rng: Rng;
-  ui: UIBridge;
-  audio: AudioBridge;
-  armed: boolean;
-  preview: Preview;
-  paused: boolean;
-  stable: Record<string, unknown>;
+  rows: { name: string; color: string; isAI: boolean; sub: string; score: string | number; stats: TankStats }[];
 }

@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { useGame, useVersion } from './ctx.tsx';
 import { WEAPONS, TRACER } from '../data/weapons.ts';
 import { SHAPES } from '../data/shapes.ts';
@@ -15,9 +16,32 @@ const Keys = ({ caps, title }: { caps: string[]; title?: string }): React.JSX.El
   <span className="keys" aria-hidden="true" title={title}>{caps.map((c, i) => <kbd key={i}>{c}</kbd>)}</span>
 );
 
+/** Leaving a live match costs progress (the draft, a Playground session, the turn in flight), so
+ *  the Menu button arms on the first press and only leaves on a second one within a few seconds. */
+function MenuButton(): React.JSX.Element {
+  const g = useGame();
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const id = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(id);
+  }, [armed]);
+  const press = () => {
+    if (armed || !g.inLiveMatch()) { setArmed(false); g.showMenu(); }
+    else setArmed(true);
+  };
+  return (
+    <button type="button" className={'ghost' + (armed ? ' leave' : '')} onClick={press} onBlur={() => setArmed(false)}>
+      {armed ? 'Leave match?' : 'Menu'}
+    </button>
+  );
+}
+
 export function Hud(): React.JSX.Element | null {
   const g = useGame();
   useVersion();
+  // Whether the last press on a shaping tool came from a finger/pen (no hover → two-tap shaping).
+  const touch = useRef(false);
   const S = g.engine.S;
   if (!S) return null;
 
@@ -40,6 +64,7 @@ export function Hud(): React.JSX.Element | null {
   const canShape = mine && !tracer;
   const bur = g.engine.isBuried(t);
   const selId = t.weapons[t.sel];
+  const pending = canShape ? Object.keys(SHAPES).find((k) => g.toolPending(k)) : undefined;
 
   let humans = 0;
   return (
@@ -71,8 +96,9 @@ export function Hud(): React.JSX.Element | null {
           {S.teams && !S.health && <span className="teamline">Left <b>{teamTotal(g, 0)}</b> · Right <b>{teamTotal(g, 1)}</b></span>}
         </div>
         <div className="barbtns">
-          <button type="button" className="ghost" aria-pressed={g.store.soundState !== 'off'} onClick={() => g.toggleSound()}>Sound {g.store.soundState}</button>
-          <button type="button" className="ghost" onClick={() => g.showMenu()}>Menu</button>
+          <button type="button" className="ghost sound" aria-label={`Sound: ${g.store.soundState}. Press to change the volume.`}
+            title="Volume: high → mid → low → off" onClick={() => g.cycleSound()}>Sound {g.store.soundState}</button>
+          <MenuButton />
         </div>
       </header>
 
@@ -80,14 +106,17 @@ export function Hud(): React.JSX.Element | null {
         <div className="shape">
           <div className="lab">
             <div className="labtop"><strong>Shape the ground</strong>{canShape && <Keys caps={['A', 'D', '↵']} title="A / D switch tool · Enter to shape" />}</div>
-            <span>{shapeNote(S, t, canShape, tracer, bur)}</span>
+            <span>{pending ? `Tap ${SHAPES[pending as keyof typeof SHAPES].name} again to shape` : shapeNote(S, t, tracer, bur)}</span>
           </div>
           <div className="toolrow">
             {Object.keys(SHAPES).map((k) => (
               <button key={k} type="button" disabled={!canShape || (!S.sandbox && t.usedShapes.includes(k))}
-                className={g.selTool === k ? 'sel' : ''} aria-pressed={g.selTool === k}
-                onClick={() => g.shapeNow(k)}
-                onPointerEnter={() => g.hoverTool(k)} onPointerLeave={() => g.hoverTool(null)}
+                className={[g.selTool === k ? 'sel' : '', pending === k ? 'pending' : ''].filter(Boolean).join(' ')} aria-pressed={g.selTool === k}
+                onPointerDown={(e) => { touch.current = e.pointerType !== 'mouse'; }}
+                onKeyDown={() => { touch.current = false; }}
+                onClick={() => (touch.current ? g.tapTool(k) : g.shapeNow(k))}
+                onPointerEnter={(e) => { if (e.pointerType === 'mouse') g.hoverTool(k); }}
+                onPointerLeave={(e) => { if (e.pointerType === 'mouse') g.hoverTool(null); }}
                 onFocus={() => g.hoverTool(k)} onBlur={() => g.hoverTool(null)}>
                 <img src={iconSrc(k)} alt="" width={18} height={18} />
                 {SHAPES[k as keyof typeof SHAPES].name}
@@ -170,6 +199,6 @@ function teamTotal(g: ReturnType<typeof useGame>, k: number): number {
   const S = g.engine.S;
   return S.tanks.reduce((n, t) => n + (S.teamOf[t.id] === k ? S.scores[t.id] : 0), 0);
 }
-function shapeNote(S: ReturnType<typeof useGame>['engine']['S'], t: { usedShapes: string[] }, _canShape: boolean, tracer: boolean, bur: boolean): string {
+function shapeNote(S: ReturnType<typeof useGame>['engine']['S'], t: { usedShapes: string[] }, tracer: boolean, bur: boolean): string {
   return S.sandbox ? 'As often as you like here' : tracer ? 'Opens after the tracer round' : bur ? 'Buried: Dig gets you out' : t.usedShapes.length >= 4 ? 'All terraforms spent for this match' : 'Each tool: once per match';
 }

@@ -1,4 +1,12 @@
 import { useGame, useVersion } from './ctx.tsx';
+import type { TankStats } from '../engine/types.ts';
+
+/** The row's match tallies as one line: accuracy, best shot, damage taken, and kills when any were scored. */
+function tally(s: TankStats, showKills: boolean): string {
+  const parts = s.shots ? [`Hit ${s.hits} of ${s.shots}`, `best shot ${s.best}`, `took ${s.taken}`] : ['No shots fired', `took ${s.taken}`];
+  if (showKills) parts.push(`${s.kills} ${s.kills === 1 ? 'kill' : 'kills'}`);
+  return parts.join(' · ');
+}
 
 export function GameOver(): React.JSX.Element | null {
   const g = useGame();
@@ -12,7 +20,7 @@ export function GameOver(): React.JSX.Element | null {
         <div className="finals">
           {r.rows.map((row, i) => (
             <div key={i} className="final" style={{ ['--c' as string]: row.color }}>
-              <b>{row.name}<small>{row.sub}</small></b>
+              <b>{row.name}<small>{row.sub}</small><small className="tally">{tally(row.stats, r.rows.some((q) => q.stats.kills > 0))}</small></b>
               <span>{row.score}</span>
             </div>
           ))}

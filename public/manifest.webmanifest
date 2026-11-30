@@ -1,0 +1,17 @@
+{
+  "name": "Crater Club",
+  "short_name": "Crater Club",
+  "description": "Turn-based artillery for two to eight tanks, on ground you can dig, flood and rebuild.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#080910",
+  "theme_color": "#080910",
+  "categories": ["games"],
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

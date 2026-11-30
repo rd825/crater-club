@@ -11,7 +11,7 @@ export class Store {
   overlay: Overlay = 'menu';
   draftView: DraftView | null = null;
   overResult: GameOverResult | null = null;
-  soundState: 'off' | 'paused' | 'on' = 'on';
+  soundState: 'off' | 'paused' | 'high' | 'mid' | 'low' = 'high';
   /** A resumable match snapshot is in localStorage (enables the menu's Resume button). */
   hasResume = false;
 

@@ -1,0 +1,97 @@
+// The AI aims by flying imagined shots (Engine.simShot). These tests pin the property that makes
+// that worth doing: for a weapon with its own flight — guided, rolling, skipping, hopping,
+// burrowing — a shot the solver predicts will connect really does connect when fired.
+
+import { describe, it, expect } from 'vitest';
+import { Engine } from '../../src/engine/engine.ts';
+import { silentUI, silentAudio } from '../../src/engine/bridge.ts';
+import { FakeClock } from '../helpers/harness.ts';
+import type { MatchConfig } from '../../src/engine/types.ts';
+
+function arena(biome: string, seed: number): Engine {
+  const cfg: MatchConfig = {
+    players: [{ type: 'regular' }, { type: 'regular' }],
+    mode: 'volleys', volleys: 30, health: 150, teams: 'ffa', deal: 'random',
+    wind: 'breeze', size: 'medium', biome, time: 'noon', weather: 'clear', seed,
+  };
+  const eng = new Engine(silentUI, silentAudio, new FakeClock());
+  eng.newGame(cfg);
+  eng.S.tracerRound = false; // skip the ranging volley; fire live immediately
+  eng.S.phase = 'aim';
+  return eng;
+}
+
+/** Fire the solver's shot at tank 1 on several maps; count predicted hits and how many landed. */
+function trial(id: string): { arenas: number; predicted: number; landed: number } {
+  let arenas = 0, predicted = 0, landed = 0;
+  for (const biome of ['hills', 'peaks', 'mesa']) for (const seed of [101, 102, 103]) {
+    const eng = arena(biome, seed), foe = eng.S.tanks[1];
+    arenas++;
+    if (eng.loadAndAim(id, foe) !== 0) continue; // solver found no direct hit on this map
+    predicted++;
+    eng.fire();
+    for (let n = 0; eng.S.phase === 'flight' && n < 2500; n++) eng.advance(0.05);
+    if ((eng.S.taken[foe.id] || 0) > 0) landed++;
+  }
+  return { arenas, predicted, landed };
+}
+
+describe('AI shot solver follows each weapon\'s real flight', () => {
+  // One weapon per flight model the solver simulates.
+  const cases: [string, string][] = [
+    ['homer', 'assist homing'],
+    ['howitzer', 'lock-on homing'],
+    ['roller', 'rolling'],
+    ['skipper', 'skipping'],
+    ['frog', 'hopping'],
+    ['mole', 'burrowing'],
+    ['boosterworm', 'worm'],
+  ];
+  for (const [id, what] of cases) {
+    it(`${id} (${what}): predicted hits land`, () => {
+      const r = trial(id);
+      expect(r.predicted, `solver found a hit on only ${r.predicted} of ${r.arenas} maps`).toBeGreaterThanOrEqual(6);
+      // Skips and hops chip the ground as they go, which the solver can't see, so allow one stray.
+      expect(r.landed, `${r.landed} of ${r.predicted} predicted hits landed`).toBeGreaterThanOrEqual(r.predicted - 1);
+    });
+  }
+});
+
+describe('match tallies', () => {
+  it('counts a damaging shot as one shot, one hit, with its damage as the best', () => {
+    const eng = arena('hills', 111), me = eng.S.tanks[0], foe = eng.S.tanks[1];
+    expect(eng.loadAndAim('shell', foe)).toBe(0);
+    eng.fire();
+    for (let n = 0; eng.S.phase === 'flight' && n < 2500; n++) eng.advance(0.05);
+    const st = eng.S.stats[me.id];
+    expect(st.shots).toBe(1);
+    expect(st.hits).toBe(1);
+    expect(st.best).toBeGreaterThan(0);
+    expect(st.best).toBe(eng.S.scores[me.id]); // volleys mode: score is damage dealt
+    expect(eng.S.stats[foe.id].taken).toBe(st.best);
+    expect(eng.S.stats[foe.id].shots).toBe(0);
+  });
+
+  it('does not count Soap Bubble (fires nothing) as a shot', () => {
+    const eng = arena('hills', 111), me = eng.S.tanks[0];
+    eng.loadAndAim('bubble', null);
+    eng.fire();
+    expect(eng.S.stats[me.id].shots).toBe(0);
+  });
+
+  it('survives a snapshot round-trip, and an older snapshot without tallies restores cleanly', () => {
+    const eng = arena('hills', 111), me = eng.S.tanks[0], foe = eng.S.tanks[1];
+    eng.loadAndAim('shell', foe);
+    eng.fire();
+    for (let n = 0; eng.S.phase === 'flight' && n < 2500; n++) eng.advance(0.05);
+    const snap = JSON.parse(JSON.stringify(eng.stable)) as Record<string, unknown>;
+    expect(snap.v).toBe(5);
+    const again = new Engine(silentUI, silentAudio, new FakeClock());
+    again.restore({ ...snap });
+    expect(again.S.stats[me.id]).toEqual(eng.S.stats[me.id]);
+    const { stats: _dropped, ...old } = snap;
+    const legacy = new Engine(silentUI, silentAudio, new FakeClock());
+    legacy.restore(old);
+    expect(legacy.S.stats.map((s) => s.shots)).toEqual([0, 0]);
+  });
+});
