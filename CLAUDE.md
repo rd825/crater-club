@@ -53,7 +53,8 @@ src/
   game/      controller.ts (owns engine + renderer + rAF loop + input + settings + resume),
              store.ts (useSyncExternalStore), record.ts (lifetime record, weapon tallies, series,
              map codes, share text; pure), gamepad.ts (standard-layout pad → controller actions)
-  ui/        React shell: App, Hud (score bar + dock), Menu, Draft, Picker, GameOver, Crash, Help,
+  ui/        React shell: App, Hud (Scoreboard floating on the field + the Console rail under it),
+             Menu, Draft, Picker, GameOver, Crash, Help,
              Pause (pause sheet during a match, Settings from setup), Codex (weapons + record);
              useDialog (focus-in + Tab trap for every overlay)
 tests/
@@ -99,8 +100,15 @@ tests/
 - **Map codes:** the controller always picks the seed (`seedFromCode` of a typed or random code) and
   stores the code in `cfg.code`, so a result can be shared and replayed. Game N of a series uses
   `CODE-N`.
-- **Field proportions:** `controller.resize()` sizes the canvas in px to fit the stage at W:H. Don't
-  go back to `width:100%` + CSS max-height: that squashed the picture on short windows.
+- **The field owns the window:** `controller.resize()` sizes `.fieldbox` in px to the largest W:H
+  box that fits the stage (never `width:100%` + CSS max-height: that squashed the picture). The
+  scoreboard floats inside that box; all controls are one rail (`.dock`, ~78px) below it, with the
+  hand in a tray or, when `store.roomy`, a row of chips. `tests/e2e/ui.spec.ts` asserts the field
+  takes over 85% of a 2000×1054 window. `Renderer.plates` tells the canvas what the name-plates
+  cover so the aim readout, pennant and banner stay clear.
+- **Balance by measurement:** weapon damage is tuned so measured damage per shot tracks `rating`
+  (`npm run balance`; `BALANCE_IDS=a,b BALANCE_SEEDS=15` for a subset). Re-measure before and after
+  changing a weapon; `docs/weapon-balance-baseline.md` has the first full run and the rebalance.
 - **Lock-on beams must connect:** a zero-gravity guided beam (Turbo Cannon, Neutron Beam) that
   misses its first pass used to orbit its target forever. `steer()` now tightens such a beam's turn
   once it has flown longer than any direct shot (`BEAM_DIRECT`), until its first hit; `stepProj`

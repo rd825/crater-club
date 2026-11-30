@@ -33,7 +33,7 @@ test('Menu pauses a live match: resume keeps playing, Leave goes to setup with t
   await page.waitForFunction(() => (window as any).__crater.store.hasResume);
   const paused = page.getByRole('dialog', { name: 'Paused' });
 
-  await page.locator('.barbtns button').last().click(); // Sound, ?, Menu
+  await page.locator('.barbtns').getByRole('button', { name: 'Menu' }).click();
   await expect(paused).toBeVisible();
   expect(await page.evaluate(() => (window as any).__crater.engine.paused)).toBe(true);
   await paused.getByRole('button', { name: 'Resume' }).click();
@@ -126,7 +126,9 @@ test('How to play opens from setup, and from a match where it pauses play', asyn
 
   await startMatch(page, { players: [{ type: 'human' }, { type: 'regular' }], volleys: 3, seed: 11 });
   await page.waitForFunction(() => (window as any).__crater.engine.canHuman());
-  await page.locator('.barbtns').getByRole('button', { name: 'How to play' }).click();
+  // in a match the guide is reached through the pause sheet
+  await page.locator('.barbtns').getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('dialog', { name: 'Paused' }).getByRole('button', { name: 'How to play' }).click();
   await expect(help).toBeVisible();
   expect(await page.evaluate(() => (window as any).__crater.engine.paused)).toBe(true);
   // Escape closes the guide and goes straight back to play (it must not fall through to Pause)
@@ -257,5 +259,57 @@ test('teams can be chosen per seat, and a turn timer fires the shot when it runs
   await expect(page.locator('.pcard .prole').first()).toContainText('Team A');
   // nobody touches the controls: the clock runs out and the human's shot goes as aimed
   await page.waitForFunction(() => (window as any).__crater.engine.S.stats[0].shots === 1, null, { timeout: 60_000 });
+  expect(cap.errors).toEqual([]);
+});
+
+test('the battlefield takes most of the window, with the controls on one rail beneath it', async ({ page }) => {
+  const cap = captureErrors(page);
+  await page.setViewportSize({ width: 2000, height: 1054 });
+  await boot(page);
+  // (tracer off: during the tracer round there is no hand to pick from)
+  await startMatch(page, { players: [{ type: 'human' }, { type: 'regular' }, { type: 'regular' }], volleys: 10, size: 'medium', seed: 12, tracer: 'off' });
+  await page.waitForFunction(() => (window as any).__crater.engine.canHuman());
+  const lay = () => page.evaluate(() => {
+    const f = document.getElementById('field')!.getBoundingClientRect(), d = document.querySelector('.dock')!.getBoundingClientRect(), b = document.querySelector('.bar')!.getBoundingClientRect();
+    return { share: (f.width * f.height) / (innerWidth * innerHeight), ratio: f.width / f.height, rail: d.height, railBelowField: d.top >= f.bottom - 1, plateOnField: b.top >= f.top - 1 && b.top < f.top + 40, scrolls: document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight };
+  });
+  let m = await lay();
+  expect(m.share).toBeGreaterThan(0.85);
+  expect(m.ratio).toBeCloseTo(2, 1);
+  expect(m.rail).toBeLessThan(100);
+  expect(m.railBelowField && m.plateOnField).toBe(true);
+  expect(m.scrolls).toBe(false);
+
+  // the hand lives in a tray that rises from the loaded-weapon tile
+  const tile = page.locator('.weapon-now');
+  const before = await page.evaluate(() => (window as any).__crater.engine.cur().sel);
+  await tile.click();
+  const tray = page.getByRole('listbox');
+  await expect(tray.getByRole('option')).toHaveCount(10);
+  await tray.getByRole('option').nth(3).click();
+  await expect(tray).toBeHidden();
+  expect(await page.evaluate(() => (window as any).__crater.engine.cur().sel)).toBe(3);
+  expect(before).toBe(0);
+  // Escape shuts the tray without pausing the match
+  await tile.click();
+  await page.keyboard.press('Escape');
+  await expect(tray).toBeHidden();
+  await expect(page.getByRole('dialog', { name: 'Paused' })).toBeHidden();
+
+  // a laptop-shaped window has height to spare: the hand sits on the rail and the field keeps full width
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.locator('.handrow .chip')).toHaveCount(10);
+  m = await lay();
+  expect(Math.round(m.ratio * 10) / 10).toBe(2);
+  expect(await page.evaluate(() => Math.round(document.getElementById('field')!.getBoundingClientRect().width))).toBe(1440);
+  await page.locator('.handrow .chip').nth(5).click();
+  expect(await page.evaluate(() => (window as any).__crater.engine.cur().sel)).toBe(5);
+
+  // a phone held sideways: one slim line of controls, field still most of the screen
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect.poll(async () => (await lay()).rail).toBeLessThan(56);
+  m = await lay();
+  expect(m.share).toBeGreaterThan(0.65);
+  expect(m.scrolls).toBe(false);
   expect(cap.errors).toEqual([]);
 });

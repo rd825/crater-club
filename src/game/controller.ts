@@ -22,6 +22,11 @@ const SOUND_KEY = 'craterclub.sound';
 const RESUME_KEY = 'craterclub.resume.v5';
 const RECORD_KEY = 'craterclub.record.v1';
 const HELP_KEY = 'craterclub.help';
+/** Heights (CSS px) of the console rail and of its optional row of hand chips; see resize(). */
+const RAIL_H = 78;
+/** Widest the canvas backing store may be, in device pixels (see resize()). */
+const MAX_BACKING_W = 2560;
+const HAND_ROW_H = 46;
 
 export class GameController {
   readonly store = new Store();
@@ -39,6 +44,7 @@ export class GameController {
   private fixedCode = '';
   /** Damage the human tanks had taken as of the last frame (drives the hit vibration). */
   private lastTaken = 0;
+  private frameN = 0;
   private cv: HTMLCanvasElement | null = null;
   private stage: HTMLElement | null = null;
   private raf = 0;
@@ -362,17 +368,38 @@ export class GameController {
   resize = (): void => {
     const cv = this.cv, stage = this.stage;
     if (!cv || !stage) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const W = this.engine.W || 1200;
     // Fit the field inside the stage at its true proportions. (It used to take the full width and
     // let CSS cap the height, which squashed the picture whenever the window was short.)
     const availW = stage.clientWidth || 960, availH = stage.clientHeight || 0;
     const cssW = Math.max(120, availH > 0 ? Math.min(availW, (availH * W) / H) : availW);
+    // Device pixels per CSS pixel, up to 2x, but never more than MAX_BACKING_W across: the field now
+    // fills the window and is repainted in full every frame, so a big or high-DPI window would
+    // otherwise paint far more pixels than the game ever did when the field sat in a smaller box.
+    const dpr = Math.min(window.devicePixelRatio || 1, 2, MAX_BACKING_W / cssW);
     cv.width = Math.round(cssW * dpr);
     cv.height = Math.round((cssW * dpr * H) / W);
-    cv.style.width = Math.round(cssW) + 'px';
-    cv.style.height = Math.round((cssW * H) / W) + 'px';
+    // The canvas fills its box (.fieldbox), which also carries the glow overlay and the scoreboard.
+    const box = cv.parentElement as HTMLElement;
+    box.style.width = Math.round(cssW) + 'px';
+    box.style.height = Math.round((cssW * H) / W) + 'px';
+    // Is there height to spare? Judged from the window alone (never from the rail's current
+    // height, which this decision changes), so it cannot flip back and forth: a full-width field
+    // plus the rail plus one row of chips must all fit.
+    const app = stage.parentElement;
+    const roomy = !!app && app.clientWidth >= 1100 && app.clientHeight - RAIL_H - HAND_ROW_H >= (app.clientWidth * H) / W;
+    if (roomy !== this.store.roomy) { this.store.roomy = roomy; this.store.bump(); }
+    this.measureHud();
   };
+
+  /** Tell the renderer how much of the field's top-left corner the name-plates cover (in world
+   *  px), so it can keep the aim readout out from under them. */
+  private measureHud(): void {
+    const cv = this.cv, seats = cv?.parentElement?.querySelector('.seats');
+    if (!cv || !seats || !this.renderer) return;
+    const f = cv.getBoundingClientRect(), s = seats.getBoundingClientRect(), k = (this.engine.W || 1200) / (f.width || 1);
+    this.renderer.plates = { w: (s.right - f.left) * k, h: (s.bottom - f.top) * k };
+  }
 
   private startLoop(): void {
     if (this.raf) return;
@@ -382,6 +409,7 @@ export class GameController {
       this.last = now;
       this.pad.poll(now);
       this.buzz();
+      if ((this.frameN = (this.frameN + 1) % 45) === 0) this.measureHud(); // plates wrap as names and counts change
       // keep canvas backing in sync with world width (it changes per match)
       if (this.cv && this.engine.W && Math.abs(this.cv.height / this.cv.width - H / this.engine.W) > 0.001) this.resize();
       try {

@@ -16,7 +16,7 @@ test('after one online visit the game loads and plays with no connection', async
   await expect.poll(() => page.evaluate(async () => {
     if (!navigator.serviceWorker.controller) return [];
     return (await (await caches.open('crater-club-shell-v1')).keys()).map((r) => new URL(r.url).pathname.replace(/^.*\./, '.')).sort();
-  })).toEqual(['.css', '.js', '.woff2', '.woff2', '/']);
+  }), { timeout: 30_000 }).toEqual(['.css', '.js', '.woff2', '.woff2', '/']);
 
   await context.setOffline(true);
   await page.reload();

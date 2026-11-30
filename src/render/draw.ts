@@ -15,6 +15,8 @@ import type { Tank } from '../engine/types.ts';
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private cache: TerrainCache | null = null;
+  /** World-px size of the block of name-plates the HUD lays over the top-left of the field. */
+  plates = { w: 0, h: 0 };
 
   constructor(public cv: HTMLCanvasElement) {
     this.ctx = cv.getContext('2d')!;
@@ -358,7 +360,7 @@ export class Renderer {
       ctx.strokeStyle = INK; ctx.globalAlpha = 0.3; ctx.lineWidth = 4; ctx.stroke();
       ctx.strokeStyle = t.color; ctx.globalAlpha = 0.85; ctx.lineWidth = 2; ctx.setLineDash([5, 6]); ctx.stroke(); ctx.setLineDash([]);
       ctx.beginPath(); ctx.arc(ex, ey, 6, 0, 6.2832); ctx.fillStyle = eng.armed ? t.color : INK; ctx.fill(); ctx.stroke(); ctx.globalAlpha = 1;
-      this.tag(this.aimText(t.angle) + '  ·  ' + Math.round(t.power), clamp(ex, 60, W - 60), Math.max(22, ey - 14), '#f7ead9', '600 12px "Bricolage Grotesque", system-ui, sans-serif');
+      this.tag(this.aimText(t.angle) + '  ·  ' + Math.round(t.power), clamp(ex, 60, W - 60), Math.max(clamp(ex, 60, W - 60) < this.plates.w + 40 ? this.plates.h + 18 : 22, ey - 14), '#f7ead9', '600 12px "Bricolage Grotesque", system-ui, sans-serif');
     }
     for (const t of S.live) {
       const top = t.y - 36, hot = eng.inLava(t);
@@ -386,26 +388,29 @@ export class Renderer {
     ctx.setTransform(sc, 0, 0, sc, 0, 0);
     ctx.drawImage(sp.vignette, 0, 0, W, H);
     if (S.flash > 0.02) { ctx.fillStyle = 'rgba(255,255,255,' + S.flash * (reduced ? 0.12 : 0.45) + ')'; ctx.fillRect(0, 0, W, H); }
-    // Wind pennant (top-left corner): it streams the way the wind blows and grows with its strength,
-    // so the wind can be read off the field itself rather than only from the HUD text.
+    // Wind pennant, top centre (the corners belong to the scoreboard): it streams the way the wind
+    // blows and grows with its strength, with the figure beside the mast.
     if (S.wind && !S.demo && S.phase !== 'over') {
-      const wd = Math.sign(S.wind), len = 16 + Math.abs(S.wind) * 1.1, px = 84, py = 20, wave = reduced ? 0 : Math.sin(T * 6) * 2.5;
-      const mast = () => { ctx.beginPath(); ctx.moveTo(px, py - 3); ctx.lineTo(px, py + 30); };
+      const wd = Math.sign(S.wind), len = 16 + Math.abs(S.wind) * 1.1, px = W / 2, py = 12 + (this.plates.w > W / 2 - 70 ? this.plates.h + 6 : 0), wave = reduced ? 0 : Math.sin(T * 6) * 2.5;
+      const mast = () => { ctx.beginPath(); ctx.moveTo(px, py - 3); ctx.lineTo(px, py + 22); };
       const flag = () => { ctx.beginPath(); ctx.moveTo(px, py); ctx.quadraticCurveTo(px + wd * len * 0.5, py + 2 + wave, px + wd * len, py + 7 - wave); ctx.quadraticCurveTo(px + wd * len * 0.5, py + 12 + wave, px, py + 14); ctx.closePath(); };
       ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       ctx.strokeStyle = INK; ctx.lineWidth = 5; mast(); ctx.stroke(); flag(); ctx.stroke();
       ctx.strokeStyle = '#f7ead9'; ctx.lineWidth = 2; mast(); ctx.stroke();
       ctx.fillStyle = '#ffc56b'; flag(); ctx.fill();
-      this.tag('wind ' + Math.abs(S.wind), px, py + 46, '#f7ead9', '600 12px "Bricolage Grotesque", system-ui, sans-serif');
+      this.tag('wind ' + Math.abs(S.wind), px - wd * 34, py + 11, '#f7ead9', '600 12px "Bricolage Grotesque", system-ui, sans-serif');
     }
+    // When the name-plates reach across the top centre (many crews, or a narrow window), the pennant
+    // and the banner drop below them instead of being drawn underneath.
+    const drop = this.plates.w > W / 2 - 70 ? this.plates.h + 6 : 0;
     const big = (text: string, c: string, al: number) => {
       ctx.globalAlpha = al; ctx.font = '400 ' + (text.length > 30 ? 24 : 34) + 'px "Bowlby One", "Arial Black", sans-serif'; ctx.textAlign = 'center';
-      ctx.lineWidth = 7; ctx.strokeStyle = INK; ctx.lineJoin = 'round'; ctx.strokeText(text, W / 2, 70); ctx.fillStyle = c; ctx.fillText(text, W / 2, 70); ctx.globalAlpha = 1;
+      ctx.lineWidth = 7; ctx.strokeStyle = INK; ctx.lineJoin = 'round'; ctx.strokeText(text, W / 2, 70 + drop); ctx.fillStyle = c; ctx.fillText(text, W / 2, 70 + drop); ctx.globalAlpha = 1;
     };
     if (eng.armed && S.phase === 'aim' && !S.demo) {
       const t = eng.cur(), id = t.weapons[t.sel];
       big('Fire ' + (S.tracerRound ? 'Tracer' : this.chipName(eng, id)) + '?', t.color, 1);
-      this.tag(this.aimText(t.angle) + ', power ' + Math.round(t.power) + '. Fire again to confirm, Esc to cancel.', W / 2, 100, '#f7ead9');
+      this.tag(this.aimText(t.angle) + ', power ' + Math.round(t.power) + '. Fire again to confirm, Esc to cancel.', W / 2, 100 + drop, '#f7ead9');
     } else if (S.banner && !S.demo) { const b = S.banner; big(b.text, b.c, clamp(Math.min(b.t * 5, (1.9 - b.t) * 2.5), 0, 1)); }
   }
 }

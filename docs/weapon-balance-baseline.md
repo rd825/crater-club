@@ -250,3 +250,24 @@ Nothing flagged: no crashes, no rounds that failed to finish, and every damage-d
 - Delayed weapons (e.g. Sticky Bomb, mines, lava and other lingering hazards) may be under-counted because their damage lands on a later turn, or is not credited to a shooter at all.
 - Shots within one seed share a map, so they are not fully independent; the ± SE treats them as if they were and is slightly optimistic.
 - Utility that is not damage (displacement, burying, rooting, cover, stripping shields) is invisible here.
+
+## Rebalance, 2026-11-30
+
+The weapons the baseline showed furthest from their ratings were retuned, then re-measured the same
+way (15 seeds, 60 shots each). Shell is the unchanged reference.
+
+| Weapon | Rating | Baseline | After | What changed |
+|---|---:|---:|---:|---|
+| Sticks & Stones | 3.3 | 57.2 | 19.5 | three boulders (was five), damage 15 to 8, radius 30 to 34 |
+| Marbles | 3.0 | 37.0 | 16.1 | damage 13 to 6 |
+| Icicles | 3.3 | 36.9 | 17.4 | damage 12 to 6 |
+| Turbo Cannon | 3.7 | 28.6 | 22.5 | three bolts of 6 (was one of 22) |
+| Driller | 3.2 | 3.8 | 14.9 | a real blast where it lands before the shaft; damage 24 to 28 |
+| Mineshaft | 3.5 | 3.5 | 19.8 | the same surface blast |
+| Black Hole | 3.9 | 11.0 | 25.5 | tanks are hauled through the air into the pit and the pop goes off at the pit bottom; damage 32 to 26 |
+| Chasm | 3.9 | 12.1 | 25.0 | the same pull and pop; damage 30 to 25 |
+| Gravity Grenade | 3.8 | 14.5 | 19.9 | shares the pull; hole damage 32 to 10 |
+| Shell | 2.0 | 12.1 | 12.0 | none |
+
+Why the pull weapons were weak: the hole eats a pit about 60px deep, tanks dragged in fell to the
+bottom, and the final blast went off at the rim, where its damage had mostly fallen away.

@@ -1,6 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { FAST, startMatch, waitForOver, captureErrors } from './helpers.ts';
 
+// These specs run the game flat out under the FAST time-warp, so their run time is almost all
+// canvas painting, done on the CPU in headless Chromium. The field now fills the window, so a small
+// window at half device scale keeps it cheap to paint.
+test.use({ viewport: { width: 800, height: 480 }, deviceScaleFactor: 0.5 });
+
 // Mirrors the RUNS matrix of the original tests/matches.py, adapted to the React build.
 const RUNS: { key: string; cfg: Parameters<typeof startMatch>[1] }[] = [
   { key: 'A', cfg: { players: [{ type: 'veteran' }, { type: 'veteran' }], volleys: 6, deal: 'random', biome: 'hills', time: 'noon', weather: 'clear', wind: 'calm', seed: 1 } },

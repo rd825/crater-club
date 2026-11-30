@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useGame, useVersion } from './ctx.tsx';
-import { Hud } from './Hud.tsx';
+import { Scoreboard, Console } from './Hud.tsx';
 import { Menu } from './Menu.tsx';
 import { Draft } from './Draft.tsx';
 import { Picker } from './Picker.tsx';
@@ -42,12 +42,17 @@ export function App(): React.JSX.Element {
 
   return (
     <div className="app">
-      <Hud />
       <div className="stage" ref={stageRef}>
+        {/* The controller sizes this box to the largest true-proportion field that fits; the canvas,
+            the glow overlay and the scoreboard all sit inside it. */}
+        <div className="fieldbox">
         <canvas id="field" ref={cvRef} role="img" aria-label="Battlefield. Turn changes and shot results are announced as you play." />
         {/* Optional bloom, laid over the field (see render/glow.ts). Decorative: no input, no semantics. */}
         <canvas id="glow" ref={glowRef} aria-hidden="true" />
+        <Scoreboard />
+        </div>
       </div>
+      <Console />
       {overlay === 'menu' && <Menu />}
       {overlay === 'draft' && <Draft />}
       {overlay === 'picker' && <Picker />}
