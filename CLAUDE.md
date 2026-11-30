@@ -49,7 +49,7 @@ src/
              the engine's `S` / `G` fields.
   render/    imperative canvas: terrain.ts (shade cache), sprites.ts (+ weapon-icon DSL), draw.ts;
              glow.ts (optional WebGL bloom laid over the field)
-  audio/     WebAudio sfx (implements AudioBridge); music.ts (optional synthesized march)
+  audio/     WebAudio sfx (implements AudioBridge); music.ts (optional music: loops the track in public/music/)
   game/      controller.ts (owns engine + renderer + rAF loop + input + settings + resume),
              store.ts (useSyncExternalStore), record.ts (lifetime record, weapon tallies, series,
              map codes, share text; pure), gamepad.ts (standard-layout pad → controller actions)

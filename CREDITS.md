@@ -1,5 +1,11 @@
 # Credits
 
+## Music
+
+The match music (`public/music/this-is-war.mp3`) is **"This Is War (Loopable)" by SOLBOX**
+(original file name `solbox-this-is-war-loopable-95413.mp3`). It is played unmodified, looped, at
+reduced volume.
+
 ## Weapon flight icons
 
 The in-flight projectile silhouettes (one per weapon, see `src/render/weapon-icons.ts`) are

@@ -45,7 +45,7 @@ export function Pause(): React.JSX.Element {
           <button type="button" className="link" onClick={() => g.openCodex()}>Weapons &amp; record</button>
         </div>
         <p className="note credits">
-          Weapon flight icons from <a href="https://game-icons.net/" target="_blank" rel="noreferrer">game-icons.net</a> by Lorc, Delapouite and contributors, used under <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>.
+          Weapon flight icons from <a href="https://game-icons.net/" target="_blank" rel="noreferrer">game-icons.net</a> by Lorc, Delapouite and contributors, used under <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>. Music: “This Is War” by SOLBOX.
         </p>
       </div>
     </div>
