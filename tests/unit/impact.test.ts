@@ -247,14 +247,22 @@ describe('reworked weapons & terraform', () => {
     expect(eng.S.taken[foes[1].id] || 0).toBeGreaterThan(0); // and it carried on through to the second
   });
 
-  it('a ground-shaping tool is usable only once per match', () => {
+  it('each shaping tool has one use per three rounds, rounded down', () => {
+    const uses = (volleys: number, mode: 'volleys' | 'health' = 'volleys'): number => { const { eng } = arena(); eng.S.cfg.volleys = volleys; eng.S.cfg.mode = mode; return eng.shapeUses(); };
+    expect([1, 2, 3, 5, 6, 7, 10, 30].map((v) => uses(v))).toEqual([0, 0, 1, 1, 2, 2, 3, 10]);
+    expect(uses(10, 'health')).toBe(2); // no round count to divide
+
     const { eng, me } = arena();
-    expect(eng.doShape(me, 'wall')).toBe(true); // first use works
-    expect(me.usedShapes).toContain('wall');
-    expect(eng.doShape(me, 'wall')).toBe(false); // the same tool is spent for the match
-    expect(eng.doShape(me, 'dig')).toBe(true); // a different tool still works
-    expect(eng.doShape(me, 'dig')).toBe(false); // ...also once only
-    expect(me.usedShapes.sort()).toEqual(['dig', 'wall']);
+    eng.S.cfg.volleys = 7; // 2 uses of each tool
+    expect(eng.doShape(me, 'wall')).toBe(true);
+    expect(eng.shapeLeft(me, 'wall')).toBe(1);
+    expect(eng.doShape(me, 'wall')).toBe(true);
+    expect(eng.doShape(me, 'wall')).toBe(false); // spent for the match
+    expect(eng.doShape(me, 'dig')).toBe(true); // each tool has its own count
+    expect(eng.shapeLeft(me, 'dig')).toBe(1);
+    expect(me.usedShapes.sort()).toEqual(['dig', 'wall', 'wall']);
+    eng.S.cfg.volleys = 2; // too short a match: no shaping at all
+    expect(eng.doShape(me, 'bridge')).toBe(false);
   });
 
   it('Nuke out-damages a plain shell on the same shot', () => {

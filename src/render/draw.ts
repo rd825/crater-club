@@ -331,7 +331,7 @@ export class Renderer {
     if (S.env.weather === 'fog') { ctx.globalAlpha = 0.6; for (const f of eng.FOG) ctx.drawImage(sp.puff, f.x - f.w / 2, f.y - f.h / 2, f.w, f.h); ctx.globalAlpha = 1; }
 
     const preview = eng.preview;
-    if (preview && S.phase === 'aim' && !S.demo && (S.sandbox || !eng.cur().usedShapes.includes(preview)) && !S.tracerRound) {
+    if (preview && S.phase === 'aim' && !S.demo && eng.shapeLeft(eng.cur(), preview) > 0 && !S.tracerRound) {
       const t = eng.cur(); ctx.globalAlpha = reduced ? 0.5 : 0.36 + 0.14 * Math.sin(T * 6);
       if (preview === 'dig') {
         const a = (t.angle * Math.PI) / 180;

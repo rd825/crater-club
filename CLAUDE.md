@@ -151,7 +151,14 @@ tests/
   tank can climb. Don't tunnel a pass under a free-standing spire: the grid has no physics for
   solid ground, so the top is left floating. `tests/unit/mapgen.test.ts` drives every tank on
   2-4 player maps and expects at least 60px of travel.
+- **Caves and stone bridges:** `features()` digs `cave()`s (a level gallery into the foot of a cliff
+  or hillside, open at one end, always ending in solid rock) and lays `span()`s (a turfed slab rim to
+  rim over a pit or crater). `dropFloaters()` then deletes any ground not joined to bedrock, and
+  `tests/unit/mapgen.test.ts` asserts nothing floats. The sealed `tube()` is now lava-only.
 - **Driving:** `MOVES` (3) drives a turn of `MOVE_PX` (48px; `MOVE_SNOW` in snow).
+- **Shaping uses scale with match length:** `shapeUses()` gives each tool `floor(rounds / 3)` uses
+  (7 rounds = 2; under 3 rounds = none; `HEALTH_SHAPES` in a last-tank-standing match).
+  `usedShapes` holds one entry per use; ask `shapeLeft(t, tool)`, never `usedShapes.includes`.
 - **Bridge follows the aim:** `bridgeLine()` runs from the tank's foot along the barrel, up or
   down, capped at `BRIDGE_TILT` (35°) so it can always be driven. The preview draws the same line.
 - **Danger Rope / Magnablobs need a hit:** they only catch a rival within `p.r + SNARE_REACH` of

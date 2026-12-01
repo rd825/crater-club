@@ -218,6 +218,28 @@ describe('traversable ground', () => {
   });
 });
 
+describe('nothing hangs in the air', () => {
+  // Solid ground has no physics: a cave or bridge that cuts a piece of terrain off from the rest
+  // would leave it floating. Every solid cell must connect (4-way) to the bedrock floor, through
+  // ground or through standing water or lava (a clod inside a lava pocket is not what this is about).
+  it('all solid ground is joined to bedrock on every map', () => {
+    const bad: string[] = [];
+    eachWorld((eng, tag) => {
+      const { g, cols, rows } = eng.G, seen = new Uint8Array(g.length), stack: number[] = [];
+      const solid = (i: number): boolean => g[i] !== AIR && g[i] !== WATER && g[i] !== LAVA;
+      for (let c = 0; c < cols; c++) { const i = (rows - 1) * cols + c; seen[i] = 1; stack.push(i); }
+      while (stack.length) {
+        const i = stack.pop()!, c = i % cols;
+        for (const j of [i - cols, i + cols, c > 0 ? i - 1 : -1, c < cols - 1 ? i + 1 : -1]) if (j >= 0 && j < g.length && !seen[j] && g[j] !== AIR) { seen[j] = 1; stack.push(j); }
+      }
+      let loose = 0;
+      for (let i = 0; i < g.length; i++) if (solid(i) && !seen[i]) loose++;
+      if (loose) bad.push(`${tag}: ${loose} floating cells`);
+    });
+    expect(bad).toEqual([]);
+  });
+});
+
 describe('biome signatures', () => {
   // What each biome's `features` pass always (true) or never (false) leaves in the grid. Missing
   // entries are placed by trial and can come up empty: Mesa's water pocket, the Canyon's lava.

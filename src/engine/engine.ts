@@ -17,7 +17,7 @@ import { createRng, timeSeed, type Rng } from './rng.ts';
 import type { UIBridge, AudioBridge, Scheduler } from './bridge.ts';
 import * as grid from './grid.ts';
 import { simStep } from './sim.ts';
-import { genHeight, flatten, ease, raster, features, makeSources, dryPads } from './mapgen.ts';
+import { genHeight, flatten, ease, dropFloaters, raster, features, makeSources, dryPads } from './mapgen.ts';
 import { WEAPONS, WEAPON_IDS, KINDS, MYSTERY_POOL, TRACER, ID_ALIASES, type WeaponSpec } from '../data/weapons.ts';
 import { BIOMES } from '../data/biomes.ts';
 import { TIMES } from '../data/times.ts';
@@ -49,6 +49,8 @@ const SNARE_REACH = 14;
 /** Steepest a Bridge may be laid, in degrees above or below level: about the steepest a tank climbs. */
 const BRIDGE_TILT = 35;
 /** Drives a tank gets each turn, and how far each one carries it (less in snow). */
+/** Uses of each shaping tool in a last-tank-standing match (which has no round count to divide). */
+const HEALTH_SHAPES = 2;
 const MOVES = 3, MOVE_PX = 48, MOVE_SNOW = 30;
 /** How far a charge runs through water from an electric strike to a rival standing in it. */
 const CONDUCT = 300;
@@ -220,8 +222,10 @@ export class Engine {
         for (let x = Math.max(0, xm - 150); x < Math.min(W, xm + 150); x++) if (offPad(x)) h[x] += need * Math.cos((((x - xm) / 150) * Math.PI) / 2) ** 2;
       }
     }
-    this.G = grid.makeGrid(W, H); raster(this.G, h); features(this.G, this.rng, biome, h, S.tanks, S.pal.sea || 0, coneX);
-    const hFeat = h.slice(); // the ground as the features saw it, before any pad is raised
+    // The ground as the pond / river was placed on it: before caves and bridges change `h`, and
+    // before any pad is raised. makeSources() must find the same low point features() flooded.
+    const hFeat = h.slice();
+    this.G = grid.makeGrid(W, H); raster(this.G, h); features(this.G, this.rng, biome, h, S.tanks, S.pal.sea || 0, coneX); dropFloaters(this.G, h);
     dryPads(this.G, h, S.tanks);
     S.sources = makeSources(this.G, biome, hFeat, S.tanks, coneX);
     this.G.act = [0, 0, this.G.cols - 1, this.G.rows - 1]; this.G.dirty = null;
@@ -386,7 +390,7 @@ export class Engine {
     const S = this.S;
     this.regenSources();
     S.phase = 'aim'; S.settleT = 0; S.aiPlan = null; this.armed = false; this.preview = null;
-    const t = this.cur(); t.fuel = MOVES; // usedShapes is NOT reset here — shaping is capped per match, not per turn
+    const t = this.cur(); t.fuel = MOVES; // usedShapes is NOT reset here — shaping is capped per match, not per turn (see shapeUses())
     // Fire damage-over-time (Barrier-Be-Gone) bites at the start of the victim's turn.
     if (t.burning && t.burning > 0 && !t.dead) {
       // Rain puts fires out; otherwise the burn bites for 8 and ticks down.
@@ -603,10 +607,17 @@ export class Engine {
     }
     return out;
   }
+  /**
+   * Uses of each shaping tool a tank gets in this match: one for every three rounds, rounded down
+   * (7 rounds = 2 each; under 3 rounds = none). A last-tank-standing match has no round count, so
+   * it gets HEALTH_SHAPES. Unlimited in the playground.
+   */
+  shapeUses(): number { const S = this.S; return S.sandbox ? Infinity : S.cfg.mode === 'health' ? HEALTH_SHAPES : Math.floor(S.cfg.volleys / 3); }
+  /** Uses of one tool this tank still has (`usedShapes` holds one entry per use). */
+  shapeLeft(t: Tank, tool: string): number { let n = 0; for (const u of t.usedShapes) if (u === tool) n++; return Math.max(0, this.shapeUses() - n); }
   doShape(t: Tank, tool: string): boolean {
     const S = this.S;
-    // Each shaping tool is usable once per match (unlimited in the playground).
-    if ((!S.sandbox && t.usedShapes.includes(tool)) || S.phase !== 'aim' || S.tracerRound || t.moveLeft > 0 || (!!t.jammed && t.jammed > 0)) return false;
+    if (this.shapeLeft(t, tool) <= 0 || S.phase !== 'aim' || S.tracerRound || t.moveLeft > 0 || (!!t.jammed && t.jammed > 0)) return false;
     // A buried tank can only Dig (to free itself) — no Mound/Wall/Bridge while entombed.
     if (tool !== 'dig' && this.isBuried(t)) return false;
     if (tool === 'dig') {

@@ -117,6 +117,7 @@ export function Console(): React.JSX.Element | null {
   const jam = !!t.jammed && t.jammed > 0;
   const canShape = mine && !tracer && !jam;
   const bur = g.engine.isBuried(t);
+  const uses = g.engine.shapeUses();
   const selId = t.weapons[t.sel];
   const hand = t.weapons.length;
   const pending = canShape ? Object.keys(SHAPES).find((k) => g.toolPending(k)) : undefined;
@@ -125,8 +126,9 @@ export function Console(): React.JSX.Element | null {
     : tracer ? 'Shaping opens after the tracer round'
     : jam ? 'Wrecked: no driving or shaping this turn'
     : bur ? 'Buried: Dig gets you out'
-    : t.usedShapes.length >= 4 ? 'All four tools used'
-    : 'Shape the ground, once each';
+    : uses <= 0 ? 'No shaping in a match this short'
+    : Object.keys(SHAPES).every((k) => g.engine.shapeLeft(t, k) <= 0) ? 'All shaping used'
+    : uses === 1 ? 'Shape the ground, once each' : `Shape the ground, ${uses} uses each`;
   const loaded = tracer ? TRACER.name : selId ? chipName(S.lastId, selId) : 'No weapons left';
   const loadedDesc = tracer ? TRACER.desc : selId ? WEAPONS[selId].desc : '';
   const canPick = mine && !tracer && hand > 0;
@@ -166,7 +168,7 @@ export function Console(): React.JSX.Element | null {
         <div className="cap"><span>{groundNote}</span>{canShape && <Keys caps={['A', 'D', '↵']} title="A / D switch tool · Enter to shape" />}</div>
         <div className="toolrow">
           {Object.keys(SHAPES).map((k) => (
-            <button key={k} type="button" disabled={!canShape || (!S.sandbox && t.usedShapes.includes(k))}
+            <button key={k} type="button" disabled={!canShape || g.engine.shapeLeft(t, k) <= 0}
               className={[g.selTool === k ? 'sel' : '', pending === k ? 'pending' : ''].filter(Boolean).join(' ')} aria-pressed={g.selTool === k}
               title={SHAPES[k as keyof typeof SHAPES].desc} aria-label={SHAPES[k as keyof typeof SHAPES].name}
               onKeyDown={() => { touch.current = false; }}
@@ -175,7 +177,7 @@ export function Console(): React.JSX.Element | null {
               onPointerLeave={(e) => { if (e.pointerType === 'mouse') g.hoverTool(null); }}
               onFocus={() => g.hoverTool(k)} onBlur={(e) => { if (!e.currentTarget.matches(':hover')) g.hoverTool(null); }}>
               <img src={iconSrc(k)} alt="" width={18} height={18} />
-              <span>{SHAPES[k as keyof typeof SHAPES].name}</span>
+              <span>{SHAPES[k as keyof typeof SHAPES].name}{uses > 1 && uses < 100 && <b className="uses">{g.engine.shapeLeft(t, k)}</b>}</span>
             </button>
           ))}
         </div>

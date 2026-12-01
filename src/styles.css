@@ -173,6 +173,7 @@ button:focus-visible, .chip:focus-visible { outline-offset: 2px; }
 .toolrow { display: flex; gap: 6px; }
 .toolrow button { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 0 11px 0 9px; }
 .toolrow button img { opacity: .92; }
+.toolrow button .uses { margin-left: 5px; opacity: .7; font-variant-numeric: tabular-nums; }
 .toolrow button.sel:not(:disabled) {
   border-color: color-mix(in srgb, var(--accent) 65%, #fff0); color: var(--accent);
   background: color-mix(in srgb, var(--accent) 13%, var(--panel-2));
