@@ -132,6 +132,19 @@ tests/
 - **Bombardment dives:** each follow-up missile is launched on a solved arc (gravity + wind) to a
   point above the first strike and then drops straight down (`diveX`), so all six land within a
   few px of it whatever the crater there looks like by then.
+- **Wrecker jams its victim:** `jammed` (a per-tank turn counter like `rooted`) blocks both
+  `startMove()` and `doShape()` for the victim's next turn and wears off after it.
+- **Vacuum Cannon pulls toward the impact**, not the shooter: its target from any distance plus
+  every other rival within 240px, none dragged past the spot.
+- **Water conducts:** an electric strike that lands in or beside water (`wetAt()`) also shocks
+  rivals standing in water within `CONDUCT` px (`conduct()`: Thunderhead, Battery, Zap Stix /
+  Sparkatron skips, Electric Putty). Arc Coil's jump and Electric Putty's trigger reach
+  `WET_REACH`× farther when either end is wet.
+- **Maps are layered:** `genHeight()` lays each biome's base field, then `detail()` adds its
+  landforms (hoodoos, crags, sea stacks, buttes, side cones, rilles); `features()` adds liquids,
+  caves, buried `STONE` (replaces dirt only, so turf and pads are untouched) and winding tunnels
+  (`tube()`). `newGame` then scales ground height to 90%. Keep new mapgen draws after the existing
+  ones in each function.
 - **Danger Rope / Magnablobs need a hit:** they only catch a rival within `p.r + SNARE_REACH` of
   where they land, not the nearest rival anywhere on the map.
 - **Lock-on beams must connect:** a zero-gravity guided beam (Turbo Cannon, Neutron Beam) that

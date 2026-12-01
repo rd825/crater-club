@@ -160,7 +160,7 @@ export const WEAPONS: Record<string, Weapon> = {
   // ---- the second fifty: Pocket Tanks packs, every one its own mechanic ----
   // Displacement — move the enemy
   fling: { name: 'Fling', desc: 'Slingshots the nearest rival across the map.', rating: 3.2, spec: { r: 30, dmg: 14, kind: 'shove', sh: 'fling' } },
-  vacuum: { name: 'Vacuum Cannon', desc: 'Hurls the nearest rival up and toward you.', rating: 3.3, spec: { r: 28, dmg: 12, kind: 'shove', sh: 'vacuum' } },
+  vacuum: { name: 'Vacuum Cannon', desc: 'Sucks nearby rivals up and in toward where it lands.', rating: 3.3, spec: { r: 28, dmg: 12, kind: 'shove', sh: 'vacuum' } },
   knockback: { name: 'Knockback', desc: 'Hammers the nearest rival down into a pit.', rating: 3.3, spec: { r: 30, dmg: 20, kind: 'shove', sh: 'knock' } },
   wrecker: { name: 'Wrecker', desc: 'Slams a rival about. It can’t drive or shape next turn.', rating: 3.4, spec: { r: 30, dmg: 24, kind: 'shove', sh: 'wreck' } },
   bumprockets: { name: 'Bump Rockets', desc: 'Five small rockets that shove every tank nearby.', rating: 3.2, spec: { r: 18, dmg: 8, kind: 'shove', sh: 'bump', danger: 80 }, pellets: 5 },

@@ -3,7 +3,7 @@ import { Engine } from '../../src/engine/engine.ts';
 import { silentUI, silentAudio } from '../../src/engine/bridge.ts';
 import { FakeClock } from '../helpers/harness.ts';
 import { WEAPON_IDS, WEAPONS } from '../../src/data/weapons.ts';
-import { BUILT, LAVA, STONE, AIR, CELL } from '../../src/engine/constants.ts';
+import { BUILT, LAVA, STONE, AIR, WATER, CELL } from '../../src/engine/constants.ts';
 import type { MatchConfig, Tank } from '../../src/engine/types.ts';
 
 function arena(seed = 999): { eng: Engine; me: Tank; foe: Tank } {
@@ -299,6 +299,32 @@ describe('reworked weapons & terraform', () => {
     expect(foe.fuel).toBe(2);
     foe.jammed = 0; // the jam wears off after the tank's own turn
     expect(eng.startMove(foe, 1)).toBe(true);
+  });
+
+  it('Vacuum Cannon pulls its target toward the impact, not toward the shooter', () => {
+    const { eng, me, foe } = arena(111);
+    const x0 = foe.x, gap = Math.abs(foe.x - me.x);
+    eng.loadAndAim('vacuum', foe);
+    eng.fire();
+    resolve(eng);
+    // a shot that lands on the tank leaves it about where it was (it used to come 90-150px closer)
+    expect(Math.abs(foe.x - x0)).toBeLessThan(60);
+    expect(Math.abs(foe.x - me.x)).toBeGreaterThan(gap - 60);
+  });
+
+  it('water carries an electric strike to a rival standing in it', () => {
+    const shock = (wetStrike: boolean, wetTank: boolean): number => {
+      const { eng, foe } = arena(111);
+      const G = eng.G, put = (x: number, y: number) => { G.g[((y / CELL) | 0) * G.cols + ((x / CELL) | 0)] = WATER; };
+      const sx = foe.x - 200, sy = foe.y - 150; // 250px off: well outside any blast, inside CONDUCT
+      if (wetStrike) put(sx, sy);
+      if (wetTank) put(foe.x, foe.y - 2);
+      (eng as unknown as { conduct(x: number, y: number, d: number, o: number): void }).conduct(sx, sy, 9, 0);
+      return eng.S.taken[foe.id] || 0;
+    };
+    expect(shock(true, true)).toBeGreaterThan(0);
+    expect(shock(false, true)).toBe(0);
+    expect(shock(true, false)).toBe(0);
   });
 
   it('Fling knocks the struck tank sideways', () => {
