@@ -134,6 +134,7 @@ describe('turn timer', () => {
   it('when the clock runs out, the shot fires as aimed and play moves on', () => {
     const { eng, clock } = human(15);
     expect(eng.S.turnT).toBe(15);
+    eng.cur().weapons[eng.cur().sel] = 'shell'; // whatever was dealt: a Soap Bubble fires nothing and counts no shot
     stepFrames(eng, clock, 280); // 14 real seconds: still the human's aim
     expect(eng.S.phase).toBe('aim');
     expect(eng.S.turnT).toBeGreaterThan(0);

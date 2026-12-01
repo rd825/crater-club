@@ -1,7 +1,7 @@
 // Map generation. Verbatim port of src/b_world.js:244-321.
 // Height fields per biome, pad flattening under tanks, rasterizing to cells, and water/lava/cave features.
 
-import { AIR, DIRT, WATER, LAVA, ROCK, TURF, CELL, REF } from './constants.ts';
+import { AIR, DIRT, WATER, LAVA, ROCK, TURF, STONE, CELL, REF } from './constants.ts';
 import { clamp } from './math.ts';
 import { blob, onlyDirt } from './grid.ts';
 import type { Grid, Tank, LiquidSource } from './types.ts';
@@ -22,6 +22,70 @@ const sines = (x: number, cs: Sine[]): number => {
   for (const c of cs) y += c.a * Math.sin(x * c.f + c.p);
   return y;
 };
+
+/**
+ * Raise (amt > 0) or sink (amt < 0) one landform centred on c: `flat` px of level top to each
+ * side, then `slope` px of smooth shoulder. Narrow and tall makes a spire, wide and low a knoll.
+ */
+function landform(h: Float32Array, W: number, c: number, flat: number, slope: number, amt: number): void {
+  for (let x = Math.max(0, Math.floor(c - flat - slope)); x <= Math.min(W - 1, Math.ceil(c + flat + slope)); x++) {
+    const d = Math.abs(x - c), w = d <= flat ? 1 : 1 - (d - flat) / slope;
+    h[x] -= amt * w * w * (3 - 2 * w);
+  }
+}
+
+/** Level a stretch to its own mean height: a bench or shelf cut into whatever slope is there. */
+function bench(h: Float32Array, W: number, c: number, half: number): void {
+  const x0 = Math.max(0, Math.floor(c - half)), x1 = Math.min(W - 1, Math.ceil(c + half));
+  let s = 0;
+  for (let x = x0; x <= x1; x++) s += h[x];
+  const mean = s / (x1 - x0 + 1);
+  for (let x = x0; x <= x1; x++) {
+    const d = Math.abs(x - c) / half, w = d <= 0.7 ? 1 : clamp(1 - (d - 0.7) / 0.3, 0, 1), k = w * w * (3 - 2 * w);
+    h[x] = h[x] * (1 - k) + mean * k;
+  }
+}
+
+/**
+ * Each biome's own landforms, laid over its base height field: knolls and hollows, spires, benches,
+ * gulches. They are what makes two maps of the same biome play differently. Drawn after the base
+ * field so its draws stay in order.
+ */
+function detail(rng: Rng, biome: string, h: Float32Array, W: number, coneX: number): void {
+  const s = W / REF, n = (k: number): number => Math.max(1, Math.round(k * s)), at = (): number => rng.rand(60, W - 60);
+  switch (biome) {
+    case 'mesa': // hoodoos standing on the terraces, and a slot gulch cut through them
+      for (let i = 0; i < n(2); i++) landform(h, W, at(), rng.rand(7, 13), rng.rand(7, 12), rng.rand(46, 88));
+      landform(h, W, at(), rng.rand(10, 18), rng.rand(10, 16), -rng.rand(40, 70));
+      break;
+    case 'peaks': // crags along the ridges, and one alpine shelf
+      for (let i = 0; i < n(5); i++) landform(h, W, at(), 0, rng.rand(12, 26), rng.rand(22, 52));
+      bench(h, W, at(), rng.rand(40, 70));
+      break;
+    case 'islands': // sea stacks, and a broad shoal
+      for (let i = 0; i < n(3); i++) landform(h, W, at(), rng.rand(6, 12), rng.rand(8, 14), rng.rand(50, 100));
+      landform(h, W, at(), rng.rand(30, 60), rng.rand(40, 70), rng.rand(20, 40));
+      break;
+    case 'canyon': // benches stepped into the walls, and a butte standing in the gorge
+      for (let i = 0; i < n(3); i++) bench(h, W, at(), rng.rand(36, 64));
+      landform(h, W, W / 2 + rng.rand(-90, 90), rng.rand(14, 26), rng.rand(14, 22), rng.rand(70, 120));
+      break;
+    case 'caldera': // parasitic cones on the flanks, each with its own small crater
+      for (let i = 0; i < n(2); i++) {
+        const c = clamp(coneX + (i % 2 ? 1 : -1) * W * rng.rand(0.22, 0.4), 60, W - 60);
+        landform(h, W, c, 0, rng.rand(40, 60), rng.rand(36, 64));
+        landform(h, W, c, 0, rng.rand(10, 16), -rng.rand(14, 24));
+      }
+      break;
+    case 'moon': // rilles (collapsed lava channels) and lone massifs between the craters
+      for (let i = 0; i < n(2); i++) landform(h, W, at(), rng.rand(8, 14), rng.rand(6, 10), -rng.rand(22, 40));
+      for (let i = 0; i < n(2); i++) landform(h, W, at(), rng.rand(4, 10), rng.rand(18, 40), rng.rand(26, 60));
+      break;
+    default: // hills: knolls and hollows, and one level shelf
+      for (let i = 0; i < n(3); i++) landform(h, W, at(), rng.rand(6, 26), rng.rand(26, 60), rng.rand(-34, 44));
+      bench(h, W, at(), rng.rand(45, 80));
+  }
+}
 
 export interface Height {
   h: Float32Array;
@@ -112,6 +176,7 @@ export function genHeight(rng: Rng, biome: string, W: number): Height {
       for (let x = 0; x < W; x++) h[x] = b + sines(x, cs);
     }
   }
+  detail(rng, biome, h, W, coneX);
   return { h, coneX };
 }
 
@@ -187,34 +252,70 @@ export function features(G: Grid, rng: Rng, biome: string, h: Float32Array, tank
     for (let c = Math.max(0, (x0 / CELL) | 0); c <= Math.min(cols - 1, (x1 / CELL) | 0); c++)
       for (let r = r0; r < rows && g[r * cols + c] === AIR; r++) g[r * cols + c] = t;
   };
+  // Hard stone buried in the dirt: boulders, strata, dikes. It only ever replaces dirt, so the turf
+  // cap and every pad stay as they were.
+  const stone = (count: number, rx0: number, rx1: number, ry0: number, ry1: number, d0: number, d1: number): void => {
+    for (let k = 0; k < Math.round((count * W) / REF); k++) {
+      const x = rng.rand(40, W - 40), rx = rng.rand(rx0, rx1), ry = rng.rand(ry0, ry1), y = h[x | 0] + rng.rand(d0, d1) + ry;
+      if (y + ry < H - 20) blob(G, x, y, rx, ry, STONE, onlyDirt);
+    }
+  };
+  // A winding tunnel that keeps a set depth under the surface: a cave passage, or a lava tube.
+  // It skips the ground under each tank, so nobody starts over a hollow.
+  const tube = (t: number, count: number, len0: number, len1: number, d0: number, d1: number, r0: number, r1: number): void => {
+    for (let k = 0, made = 0; k < 20 && made < count; k++) {
+      const x0 = rng.rand(90, W - 90), len = rng.rand(len0, len1), dir = rng.rand(0, 1) < 0.5 ? -1 : 1, dep = rng.rand(d0, d1), ph = rng.rand(0, 6.283), r = rng.rand(r0, r1);
+      const x1 = x0 + dir * len;
+      if (x1 < 40 || x1 > W - 40) continue;
+      for (let s = 0; s <= len; s += 6) {
+        const x = x0 + dir * s, y = h[x | 0] + dep + Math.sin(s / 38 + ph) * 10;
+        if (y + r < H - 20 && clear(x, 44)) blob(G, x, y, r * 1.5, r, t, onlyDirt);
+      }
+      made++;
+    }
+  };
   const lowest = (): number => lowestClear(h, W, tanks);
   if (biome === 'hills') {
     const x = lowest();
     flood(h[x] - 16, x - 150, x + 150, WATER);
     pocket(WATER, 2, 40, 80, 12, 20, 60, 120);
     pocket(AIR, 1, 40, 70, 12, 18, 50, 100);
+    stone(4, 14, 30, 10, 20, 20, 100); // boulders
+    tube(AIR, 1, 90, 150, 60, 100, 6, 9);
   } else if (biome === 'mesa') {
     pocket(AIR, 3, 40, 90, 12, 22, 46, 120);
     pocket(WATER, 1, 40, 60, 10, 16, 70, 120);
+    stone(4, 70, 150, 3, 6, 14, 90); // caprock strata
+    tube(AIR, 1, 120, 200, 50, 90, 7, 10);
   } else if (biome === 'peaks') {
     const x = lowest();
     flood(h[x] - 28, x - 190, x + 190, WATER);
     pocket(AIR, 1, 40, 70, 12, 18, 60, 120);
+    stone(4, 18, 34, 30, 60, 40, 90); // granite cores
+    tube(AIR, 1, 80, 130, 60, 100, 6, 8);
   } else if (biome === 'islands') {
     flood(sea, 0, W - 1, WATER);
+    stone(4, 30, 60, 5, 9, 12, 44); // reef rock
+    pocket(AIR, 2, 30, 50, 9, 13, 40, 80); // sea caves
   } else if (biome === 'canyon') {
     const x = lowest();
     flood(h[x] - 18, x - W * 0.2, x + W * 0.2, WATER);
     pocket(LAVA, 1, 60, 100, 12, 18, 150, 200);
     pocket(AIR, 1, 40, 70, 12, 18, 50, 90);
+    stone(5, 90, 170, 3, 5, 18, 150); // banded strata
+    tube(AIR, 1, 100, 160, 60, 100, 6, 9);
   } else if (biome === 'caldera') {
     let rim = H;
     for (let x = Math.max(0, coneX - 90) | 0; x < Math.min(W, coneX + 90); x++) if (h[x] < rim) rim = h[x];
     flood(rim + 22, coneX - 70, coneX + 70, LAVA);
     blob(G, coneX, Math.min(H - 60, h[coneX | 0] + 150), (130 * W) / REF, 20, LAVA, onlyDirt);
     pocket(LAVA, 1, 40, 70, 10, 14, 80, 130);
+    stone(5, 5, 9, 40, 80, 30, 90); // obsidian dikes
+    tube(LAVA, 2, 120, 220, 90, 130, 5, 7); // lava tubes
   } else if (biome === 'moon') {
     pocket(AIR, 4, 50, 110, 10, 18, 44, 120);
+    stone(5, 10, 22, 8, 16, 16, 100); // meteorites
+    tube(AIR, 2, 180, 320, 46, 90, 7, 10); // lava tubes
   }
 }
 

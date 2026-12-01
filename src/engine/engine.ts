@@ -46,6 +46,10 @@ const SHOT_LIFE = 40;
 /** How far past its blast radius Danger Rope and Magnablobs still catch a rival (px, to the tank's
  *  centre): about a tank's half-width, so the blast has to touch the tank. */
 const SNARE_REACH = 14;
+/** How far a charge runs through water from an electric strike to a rival standing in it. */
+const CONDUCT = 300;
+/** Arc Coil's jump and Electric Putty's trigger reach this many times farther when water is involved. */
+const WET_REACH = 1.5;
 const newStats = (): TankStats => ({ shots: 0, hits: 0, best: 0, kills: 0, taken: 0, cur: 0 });
 
 export class Engine {
@@ -177,7 +181,8 @@ export class Engine {
     this.paused = false; this.armed = false; this.preview = null; this.stable = {};
     const S = this.S;
     const { h, coneX } = genHeight(this.rng, biome, W);
-    for (let x = 0; x < W; x++) h[x] = clamp(h[x] - 36, 150, 512);
+    // Ground stands at 90% of the height the biome's field asks for: more sky to lob through.
+    for (let x = 0; x < W; x++) h[x] = clamp(H - (H - (h[x] - 36)) * 0.9, 150, 512);
     const pitch = (W - 200) / (n - 1);
     cfg.players.forEach((p, i) => {
       let x = clamp(100 + i * pitch + this.rand(-18, 18), 60, W - 60);
@@ -398,7 +403,7 @@ export class Engine {
     if (S.logOpen) { S.log[S.log.length - 1].dmg = S.stats[S.turn].cur; S.logOpen = false; }
     for (const st of S.stats) if (st.cur > 0) { st.hits = Math.min(st.shots, st.hits + 1); st.best = Math.max(st.best, st.cur); st.cur = 0; }
     const n = S.tanks.length, prev = S.turn;
-    { const pk = S.tanks[prev]; if (pk.rooted && pk.rooted > 0) pk.rooted--; } // glue wears off after the rooted tank's turn
+    { const pk = S.tanks[prev]; if (pk.rooted && pk.rooted > 0) pk.rooted--; if (pk.jammed && pk.jammed > 0) pk.jammed--; } // glue and a Wrecker jam wear off after the tank's own turn
     if (S.sandbox) {
       S.goos = S.goos.filter((g) => --g.turns > 0);
       for (let i = 1; i <= n; i++) { const k = (prev + i) % n; if (!S.tanks[k].isAI) { S.turn = k; break; } }
@@ -494,7 +499,7 @@ export class Engine {
       v: 5, seed: S.cfg.seed, cfg: S.cfg, env: S.env, tracer: S.tracerRound, marks: S.marks, grid: grid.encodeGrid(this.G),
       scores: S.scores.slice(), turn: S.turn, round: S.round, shots: S.shots.slice(), wind: S.wind, props: S.props, bombs: S.bombs, goos: S.goos, lastId: S.lastId,
       stats: S.stats.map((s) => ({ ...s })), sources: S.sources, log: S.log.slice(),
-      tanks: S.tanks.map((t) => ({ x: t.x, y: t.y, angle: t.angle, power: t.power, weapons: t.weapons.slice(), sel: t.sel, fuel: t.fuel, hp: t.hp, dead: t.dead, shield: t.shield, hiccup: t.hiccup, rooted: t.rooted || 0, burning: t.burning || 0, usedShapes: t.usedShapes.slice() })),
+      tanks: S.tanks.map((t) => ({ x: t.x, y: t.y, angle: t.angle, power: t.power, weapons: t.weapons.slice(), sel: t.sel, fuel: t.fuel, hp: t.hp, dead: t.dead, shield: t.shield, hiccup: t.hiccup, rooted: t.rooted || 0, jammed: t.jammed || 0, burning: t.burning || 0, usedShapes: t.usedShapes.slice() })),
     };
   }
 
@@ -586,7 +591,7 @@ export class Engine {
   doShape(t: Tank, tool: string): boolean {
     const S = this.S;
     // Each shaping tool is usable once per match (unlimited in the playground).
-    if ((!S.sandbox && t.usedShapes.includes(tool)) || S.phase !== 'aim' || S.tracerRound || t.moveLeft > 0) return false;
+    if ((!S.sandbox && t.usedShapes.includes(tool)) || S.phase !== 'aim' || S.tracerRound || t.moveLeft > 0 || (!!t.jammed && t.jammed > 0)) return false;
     // A buried tank can only Dig (to free itself) — no Mound/Wall/Bridge while entombed.
     if (tool !== 'dig' && this.isBuried(t)) return false;
     if (tool === 'dig') {
@@ -996,8 +1001,8 @@ export class Engine {
         if ((p.bounce || 0) > 0) { this.explode(x, y, p.r, p.dmg, o); p.bounce = (p.bounce || 0) - 1; p.r += p.grow || 0; p.dmg += 2; }
         else if ((p.hops || 0) > 0) { this.explode(x, y, 18, 6, o); p.hops = (p.hops || 0) - 1; }
         else { p.skip = (p.skip || 0) - 1; if (wet) this.debris(x, y, 12, WATERC); else this.carve(x, y, 16, 0.5); this.audio.pop(); }
-        if (p.battery) { this.bolt(x, y - 70, x, y, '#bfe8ff'); this.explode(x, y, 18, 7, o, true); this.audio.zap(); } // Battery: lightning at each hop
-        if (p.zap) { const zk = this.nearestRival(o, x); if (zk) { this.bolt(x, y, zk.x, zk.y - 7, '#bfe8ff'); this.hurt(zk, 6, o); } this.audio.zap(); } // Zap Stix / Sparkatron / Rebound
+        if (p.battery) { this.bolt(x, y - 70, x, y, '#bfe8ff'); this.explode(x, y, 18, 7, o, true); this.conduct(x, y, 5, o); this.audio.zap(); } // Battery: lightning at each hop
+        if (p.zap) { const zk = this.nearestRival(o, x); if (zk) { this.bolt(x, y, zk.x, zk.y - 7, '#bfe8ff'); this.hurt(zk, 6, o); } this.conduct(x, y, 4, o, zk); this.audio.zap(); } // Zap Stix / Sparkatron / Rebound
         this.rebound(p, n, dot); if (p.laser) { p.bx = p.x; p.by = p.y; } return;
       }
       if (!wet) {
@@ -1019,7 +1024,7 @@ export class Engine {
     // Coin Toss: it flips on impact — landing golden triples the hit, otherwise an honest shot.
     if (p.coin && this.rnd() < 0.5) { p.dmg *= 3; S.floats.push({ x, y: y - 24, t: 0, text: 'Jackpot!', c: '#ffc56b' }); }
     const boom = () => this.explode(x, y, p.r, p.dmg, o, p.ghost);
-    const lightning = (bx: number, r: number, d: number) => { const by = this.surfaceY(bx); this.bolt(bx + this.rand(-60, 60), -10, bx, by, '#ffffff'); S.flash = Math.max(S.flash, 0.6); this.explode(bx, by, r, d, o); this.audio.thunder(); };
+    const lightning = (bx: number, r: number, d: number) => { const by = this.surfaceY(bx); this.bolt(bx + this.rand(-60, 60), -10, bx, by, '#ffffff'); S.flash = Math.max(S.flash, 0.6); this.explode(bx, by, r, d, o); this.conduct(bx, by, Math.round(d * 0.6), o); this.audio.thunder(); };
     switch (p.kind) {
       case 'drill':
         if (wet) { boom(); break; }
@@ -1116,8 +1121,9 @@ export class Engine {
         const done = new Set([o]); if (tank) done.add(tank.id);
         let fx = x, fy = y;
         for (let j = 0; j < 2; j++) {
-          let best: Tank | null = null, bd = 380;
-          for (const k of S.live) { if (done.has(k.id)) continue; const d = Math.hypot(k.x - fx, k.y - 7 - fy); if (d < bd && d > 20) { bd = d; best = k; } }
+          // the spark jumps 380px, or half as far again when either end of the jump is in water
+          let best: Tank | null = null, bd = 1e9; const wetHere = this.wetAt(fx, fy);
+          for (const k of S.live) { if (done.has(k.id)) continue; const d = Math.hypot(k.x - fx, k.y - 7 - fy); if (d < bd && d > 20 && d < (wetHere || this.wetAt(k.x, k.y - 2) ? 380 * WET_REACH : 380)) { bd = d; best = k; } }
           if (!best) break;
           done.add(best.id);
           const ax = fx, ay = fy, amt = j ? 10 : 14; fx = best.x; fy = best.y - 7;
@@ -1205,11 +1211,19 @@ export class Engine {
         }
         if (kk && !this.isBuried(kk)) {
           if (p.sh === 'fling') { this.launchTank(kk, -this.rand(210, 280), (kk.x >= x ? 1 : -1) * this.rand(270, 350), o); } // slingshot off across the terrain
-          else if (p.sh === 'vacuum') { kk.moveDir = Math.sign(me.x - kk.x) || 1; kk.moveLeft = this.rand(90, 150); kk.vy = -this.rand(320, 400); }
+          else if (p.sh === 'vacuum') {
+            // Sucks rivals in toward where it landed: its target from any distance, and every other
+            // rival within 240px. Nobody is dragged past the spot.
+            for (const v of S.live) {
+              if (v !== kk && (v.id === o || this.sameTeam(v.id, o) || Math.abs(v.x - x) > 240 || this.isBuried(v))) continue;
+              v.moveDir = Math.sign(x - v.x) || 1; v.moveLeft = Math.min(this.rand(90, 150), Math.abs(x - v.x)); v.vy = -this.rand(320, 400);
+              if (v !== kk) this.floatText(v, 'pulled in!', this.colorOf(o));
+            }
+          }
           else if (p.sh === 'push') { kk.moveDir = kk.x >= me.x ? 1 : -1; kk.moveLeft = this.rand(70, 120); }
           else if (p.sh === 'rope') { kk.moveDir = Math.sign(me.x - kk.x) || 1; kk.moveLeft = clamp(Math.abs(me.x - kk.x) - 30, 20, 220); kk.vy = -70; kk.tetherFrom = o; }
           else if (p.sh === 'flip') { this.launchTank(kk, -this.rand(470, 560), (kk.x >= x ? 1 : -1) * this.rand(70, 130), o); } // send it tumbling end-over-end through the air
-          else if (p.sh === 'wreck') { const dir = kk.x >= x ? 1 : -1, kb = kk; kk.moveDir = dir; kk.moveLeft = 70; this.after(0.55, () => { if (!kb.dead && !this.isBuried(kb)) { kb.moveDir = -dir; kb.moveLeft = 70; S.traces[kb.id] = null; } }); }
+          else if (p.sh === 'wreck') { const dir = kk.x >= x ? 1 : -1, kb = kk; kk.jammed = 1; kk.moveDir = dir; kk.moveLeft = 70; this.after(0.55, () => { if (!kb.dead && !this.isBuried(kb)) { kb.moveDir = -dir; kb.moveLeft = 70; S.traces[kb.id] = null; } }); }
           else if (p.sh === 'knock') { this.carve(kk.x, kk.y + 12, 18, 0.3); kk.vy = Math.max(kk.vy, 120); }
           const lab: Record<string, string> = { fling: 'flung!', vacuum: 'pulled in!', push: 'shoved', rope: 'roped!', wreck: 'wrecked!', knock: 'slammed!', flip: 'flipped!' };
           if (lab[p.sh || '']) { this.floatText(kk, lab[p.sh || ''], this.colorOf(o)); S.booms.push({ x: kk.x, y: kk.y - 8, r: 22, t: 0, c: this.colorOf(o), soft: true }); }
@@ -1242,7 +1256,7 @@ export class Engine {
         if (p.cv === 'strip') {
           // A wide sheet of sand peels the top off the ground and scours every tank standing on it.
           const c0 = Math.max(0, ((x - 150) / CELL) | 0), c1 = Math.min(cols - 1, ((x + 150) / CELL) | 0);
-          for (let c = c0; c <= c1; c++) { let r = 0; while (r < rows && !SOLID[g[r * cols + c]]) r++; for (let k = r; k < r + 8 && k < rows; k++) if (g[k * cols + c] !== ROCK) g[k * cols + c] = AIR; }
+          for (let c = c0; c <= c1; c++) { let r = 0; while (r < rows && !SOLID[g[r * cols + c]]) r++; for (let k = r; k < r + 14 && k < rows; k++) if (g[k * cols + c] !== ROCK) g[k * cols + c] = AIR; }
           grid.touch(this.G, c0 - 1, 0, c1 + 1, rows - 1);
           for (const k of S.live) if (Math.abs(k.x - x) < 150 && !this.sameTeam(k.id, o)) this.hurt(k, p.dmg, o);
           for (let i = 0; i < 100 && S.parts.length < 470; i++) { const sx = clamp(x + this.rand(-150, 150), 0, W - 1); S.parts.push(this.allocPart(sx, this.surfaceY(sx) - 4, this.rand(-50, 50), -this.rand(70, 200), this.rand(0.35, 0.85), S.pal.dust, this.rand(1.8, 3.2), false)); }
@@ -1436,6 +1450,23 @@ export class Engine {
     pts.push(x1, y1); this.S.bolts.push({ pts, t: 0, c });
   }
 
+  /** Water at or right beside a point: a pond's surface, its bank, or the feet of a tank wading in it. */
+  wetAt(x: number, y: number): boolean {
+    for (const dx of [-6, 0, 6]) for (const dy of [-6, 0, 6]) if (this.cellAt(clamp(x + dx, 0, this.W - 1), clamp(y + dy, 0, H - 1)) === WATER) return true;
+    return false;
+  }
+  /**
+   * Water carries a charge. An electric strike that lands in or beside water also shocks every
+   * rival standing in water within CONDUCT px, however far that is from the strike's own blast.
+   */
+  private conduct(x: number, y: number, dmg: number, o: number, skip?: Tank | null): void {
+    if (!this.wetAt(x, y)) return;
+    for (const k of this.S.live) {
+      if (k === skip || k.id === o || this.sameTeam(k.id, o) || Math.hypot(k.x - x, k.y - 7 - y) > CONDUCT || !this.wetAt(k.x, k.y - 2)) continue;
+      this.bolt(x, y, k.x, k.y - 7, '#bfe8ff'); this.hurt(k, dmg, o); this.floatText(k, 'shocked!', '#bfe8ff');
+    }
+  }
+
   // ---- tanks (src/c_play.js:543-581) ----
   isBuried(t: Tank): boolean { return this.solidAt(t.x, t.y - 9); }
   private solidFloor(x: number, y: number): number { let f = 1e9; for (const d of [-8, 0, 8]) { const v = this.solidBelow(x + d, y - 9); if (v < f) f = v; } return f; }
@@ -1455,7 +1486,7 @@ export class Engine {
   inGoo(t: Tank): boolean { for (const g of this.S.goos) if (Math.abs(t.x - g.x) < g.r && t.y > g.y - 24 && t.y < g.y + 34) return true; return false; }
   startMove(t: Tank, dir: number): boolean {
     const S = this.S;
-    if ((t.fuel <= 0 && !S.sandbox) || t.moveLeft > 0 || this.isBuried(t) || (!!t.rooted && t.rooted > 0)) return false;
+    if ((t.fuel <= 0 && !S.sandbox) || t.moveLeft > 0 || this.isBuried(t) || (!!t.rooted && t.rooted > 0) || (!!t.jammed && t.jammed > 0)) return false;
     if (!S.sandbox) t.fuel--;
     t.moveLeft = S.env.weather === 'snow' ? 26 : 40; t.moveDir = dir; // deep snow bogs the treads
     for (const k of S.tanks) k.rangeN = 0;
@@ -1790,8 +1821,8 @@ export class Engine {
     for (const b of S.bombs) { const k = b.tank >= 0 ? S.tanks[b.tank] : null; if (k && !k.dead) { b.x = k.x; b.y = k.y - 10; } else if (!b.prox) { b.tank = -1; b.y = this.floorBelow(clamp(b.x, 0, W - 1), Math.max(0, b.y - 6)) - 4; } }
     // Electric Putty / planted mines: detonate when a rival drives within range.
     if (S.bombs.some((b) => b.prox)) {
-      const blown = S.bombs.filter((b) => b.prox && S.live.some((k) => k.id !== b.owner && !this.sameTeam(k.id, b.owner) && Math.hypot(k.x - b.x, k.y - 7 - b.y) < b.r));
-      if (blown.length) { S.bombs = S.bombs.filter((b) => !blown.includes(b)); for (const b of blown) { if (b.zap) this.bolt(b.x, b.y - 50, b.x, b.y, '#bfe8ff'); this.explode(b.x, b.y, b.r, b.dmg, b.owner); } for (const k of S.tanks) k.rangeN = 0; }
+      const blown = S.bombs.filter((b) => b.prox && S.live.some((k) => k.id !== b.owner && !this.sameTeam(k.id, b.owner) && Math.hypot(k.x - b.x, k.y - 7 - b.y) < (b.zap && (this.wetAt(b.x, b.y) || this.wetAt(k.x, k.y - 2)) ? b.r * WET_REACH : b.r)));
+      if (blown.length) { S.bombs = S.bombs.filter((b) => !blown.includes(b)); for (const b of blown) { if (b.zap) { this.bolt(b.x, b.y - 50, b.x, b.y, '#bfe8ff'); this.conduct(b.x, b.y, Math.round(b.dmg * 0.5), b.owner); } this.explode(b.x, b.y, b.r, b.dmg, b.owner); } for (const k of S.tanks) k.rangeN = 0; }
     }
     if (S.bits.length) this.stepBits();
     simStep(this.G, (sx, sy) => { if (S.puffs.length < 70) S.puffs.push({ x: sx, y: sy, vx: this.rand(-10, 10), vy: -this.rand(20, 44), t: 0, life: this.rand(0.6, 1.1), r: this.rand(6, 11), dark: false }); });

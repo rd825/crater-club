@@ -97,6 +97,8 @@ export interface Tank {
   hiccup: boolean;
   /** Turns the tank is glued in place and can't drive (Magnablobs). */
   rooted?: number;
+  /** Turns the tank is too rattled to drive or shape the ground (Wrecker). */
+  jammed?: number;
   /** Turns of fire damage-over-time remaining (Barrier-Be-Gone). */
   burning?: number;
   /** While being dragged by Danger Rope: the id of the tank reeling it in (drawn as a live rope). */
