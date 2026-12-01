@@ -37,7 +37,7 @@ export function Help(): React.JSX.Element {
           </li>
           <li>
             <h3><img src={iconSrc('sauce')} alt="" width={20} height={20} />Mind the field</h3>
-            <p>Craters flood, loose dirt slides and buries, and lava burns a tank that ends its turn in or beside it. Being thrown into the air costs health when you land. Weather changes the rules; the setup screen says how.</p>
+            <p>Craters flood, loose dirt slides and buries, and lava burns a tank that ends its turn in or beside it. Ground with nothing left under it caves in. A spring keeps running: blast its cliff and the water finds a new way down. Being thrown into the air costs health when you land. Each terrain and each kind of weather changes the rules; the setup screen says how.</p>
           </li>
           <li>
             <h3><img src={iconSrc('nuke')} alt="" width={20} height={20} />Win</h3>

@@ -261,6 +261,78 @@ function lowestClear(h: Float32Array, W: number, tanks: { x: number }[]): number
   return W >> 1;
 }
 
+/** A wet biome's pond, lake or river: how far (px) its surface stands above the lowest ground, and its half-width. */
+const pond = (biome: string, W: number): [number, number] | null =>
+  biome === 'hills' ? [16, 150] : biome === 'peaks' ? [28, 190] : biome === 'canyon' ? [18, W * 0.2] : null;
+
+/** The head of a waterfall: where its spring wells up (world px), and which way the bluff runs back from the pool. */
+export interface Ledge {
+  x: number;
+  y: number;
+  dir: number;
+  /** The pool's surface (world px): where the fall lands. */
+  foot: number;
+}
+
+/**
+ * Stand a bluff at the edge of the biome's pond for its spring to fall from: a sheer face rising
+ * out of the water, a notched lip for the spring, a short crest, and a slope back down to the
+ * country behind. It only ever raises ground (apart from the notch), keeps well clear of every
+ * seat (a crowded map gets a lower, steeper bluff that fits between them), and gives up (null: the
+ * spring stays a seep on the bank) where there is no room at all.
+ * Deterministic (no rng). Run on the height field after the pads are eased, before it is rasterised.
+ */
+export function waterfall(h: Float32Array, W: number, biome: string, tanks: { x: number }[]): Ledge | null {
+  const p = pond(biome, W);
+  if (!p) return null;
+  const px = lowestClear(h, W, tanks), level = h[px] - p[0];
+  const want = biome === 'hills' ? 66 : biome === 'peaks' ? 96 : 112;
+  // The shore to each side: the first column whose ground stands clear of the water.
+  const shore = (dir: number): number => { let x = px; while (x > 24 && x < W - 24 && Math.abs(x - px) < p[1] && h[x] > level) x += dir; return x; };
+  const sides = [-1, 1].sort((a, b) => h[clamp(shore(a) + a * 60, 0, W - 1)] - h[clamp(shore(b) + b * 60, 0, W - 1)]); // the higher bank first
+  // [height of the fall, slope of the bluff's back, clearance from every seat]: the full bluff first.
+  for (const [drop, back, pad] of [[want, 0.7, 76], [46, 0.7, 76], [42, 1.5, 62]]) for (const dir of sides) {
+    const xs = shore(dir);
+    if (h[xs] > level) continue; // the pond runs to its limit on this side: no bank to build on
+    const face = xs - dir * Math.min(8, Math.abs(xs - px) >> 1), top = Math.max(124, level - drop);
+    if (level - top < 40) continue;
+    // Height the bluff asks for, `d` px back from its face: a notch at the lip (the spring's
+    // channel, so its water can only go over the edge), a crest, then a slope down (35 degrees: drivable).
+    const ask = (d: number): number => (d < 12 ? top + 4 : d <= 30 ? top : top + (d - 30) * back);
+    let end = 0, ok = true;
+    for (let d = 0; d < 400; d++) {
+      const x = face + dir * d;
+      if (x < 20 || x > W - 20) { ok = false; break; }
+      if (d > 30 && ask(d) >= h[x] && ask(d + 6) >= h[clamp(x + dir * 6, 0, W - 1)]) break; // back down to the ground that was there
+      if (!tanks.every((t) => Math.abs(t.x - x) > pad)) { ok = false; break; }
+      end = d;
+    }
+    if (!ok) continue;
+    for (let d = 0; d <= end; d++) { const x = face + dir * d; h[x] = d < 12 ? ask(d) : Math.min(h[x], ask(d)); }
+    return { x: face + dir * 6, y: Math.round((top + 4) / CELL) * CELL - CELL, dir, foot: level };
+  }
+  return null;
+}
+
+/**
+ * Face the bluff behind a waterfall with bare rock: a wedge of its dirt, the full height of the
+ * fall at the face and thinning to nothing 26px back, becomes STONE (so the white water reads
+ * against grey rock, and the lip has something to be a lip of). It replaces dirt only, and stops
+ * just under the pool's surface. Deterministic (no rng). Run after `raster`.
+ */
+export function rockFace(G: Grid, ledge: Ledge): void {
+  const g = G.g, cols = G.cols, rows = G.rows, tall = ledge.foot - ledge.y;
+  for (let d = 0; d < 26; d += CELL) {
+    const c = ((ledge.x + ledge.dir * (d - 6)) / CELL) | 0; // d = 0 is the face itself
+    if (c < 0 || c >= cols) continue;
+    let r = 0;
+    while (r < rows && !SOLID[g[r * cols + c]]) r++;
+    // (ragged along its lower edge: each column ends a few px off the line)
+    const deep = ((tall + 8) * (1 - (d / 26) * 0.8) + ((d * 7) % 9)) / CELL;
+    for (let k = 0; k < deep && r < rows - 5; k++, r++) { const i = r * cols + c; if (g[i] === DIRT) g[i] = STONE; else if (g[i] !== TURF) break; }
+  }
+}
+
 /** Water, lava and hollow pockets, kept clear of tank start columns. */
 export function features(G: Grid, rng: Rng, biome: string, h: Float32Array, tanks: Tank[], sea: number, coneX: number): void {
   const W = G.W,
@@ -385,8 +457,8 @@ export function features(G: Grid, rng: Rng, biome: string, h: Float32Array, tank
   };
   const lowest = (): number => lowestClear(h, W, tanks);
   if (biome === 'hills') {
-    const x = lowest();
-    flood(h[x] - 16, x - 150, x + 150, WATER);
+    const x = lowest(), [up, half] = pond(biome, W)!;
+    flood(h[x] - up, x - half, x + half, WATER);
     pocket(WATER, 2, 40, 80, 12, 20, 60, 120);
     pocket(AIR, 1, 40, 70, 12, 18, 50, 100);
     stone(4, 14, 30, 10, 20, 20, 100); // boulders
@@ -399,8 +471,8 @@ export function features(G: Grid, rng: Rng, biome: string, h: Float32Array, tank
     span(1);
     cave(3);
   } else if (biome === 'peaks') {
-    const x = lowest();
-    flood(h[x] - 28, x - 190, x + 190, WATER);
+    const x = lowest(), [up, half] = pond(biome, W)!;
+    flood(h[x] - up, x - half, x + half, WATER);
     pocket(AIR, 1, 40, 70, 12, 18, 60, 120);
     stone(4, 18, 34, 30, 60, 40, 90); // granite cores
     span(1);
@@ -411,8 +483,8 @@ export function features(G: Grid, rng: Rng, biome: string, h: Float32Array, tank
     pocket(AIR, 2, 30, 50, 9, 13, 40, 80); // sea caves
     cave(1);
   } else if (biome === 'canyon') {
-    const x = lowest();
-    flood(h[x] - 18, x - W * 0.2, x + W * 0.2, WATER);
+    const x = lowest(), [up, half] = pond(biome, W)!;
+    flood(h[x] - up, x - half, x + half, WATER);
     pocket(LAVA, 1, 60, 100, 12, 18, 150, 200);
     pocket(AIR, 1, 40, 70, 12, 18, 50, 90);
     stone(5, 90, 170, 3, 5, 18, 150); // banded strata
@@ -504,7 +576,7 @@ export function dryPads(G: Grid, h: Float32Array, tanks: { x: number }[]): void 
  * so a pond blasted dry fills back in and a volcano re-wells its lava. Deterministic (no rng).
  * Run after `features`, when the liquids are already in the grid, so `target` is their initial volume.
  */
-export function makeSources(G: Grid, biome: string, h: Float32Array, tanks: Tank[], coneX: number): LiquidSource[] {
+export function makeSources(G: Grid, biome: string, h: Float32Array, tanks: Tank[], coneX: number, ledge?: Ledge | null): LiquidSource[] {
   const W = G.W, H = G.H, cols = G.cols, rows = G.rows, g = G.g, out: LiquidSource[] = [];
   const lowest = (): number => lowestClear(h, W, tanks);
   const count = (t: number, b: [number, number, number, number]): number => {
@@ -513,16 +585,22 @@ export function makeSources(G: Grid, biome: string, h: Float32Array, tanks: Tank
       for (let c = Math.max(0, b[0]); c <= Math.min(cols - 1, b[2]); c++) if (g[r * cols + c] === t) n++;
     return n;
   };
-  // A spring that wells WATER out of the higher hillside so it runs down into the pool.
+  // A spring that feeds the pool: from the lip of its waterfall where the map has one (see
+  // waterfall()), otherwise welling out of the higher hillside so it runs down into the pool.
   const spring = (px: number, half: number): void => {
     const box: [number, number, number, number] = [((px - half) / CELL) | 0, ((h[px | 0] - 48) / CELL) | 0, ((px + half) / CELL) | 0, rows - 1];
     const dir = h[clamp(px - half, 0, W - 1) | 0] < h[clamp(px + half, 0, W - 1) | 0] ? -1 : 1;
-    const ex = clamp(px + dir * Math.round(half * 0.72), 44, W - 44);
-    out.push({ x: ex, y: h[ex | 0] - 6, t: WATER, target: count(WATER, box), box });
+    // (no falls: a seep on the higher bank, a few px up from the waterline, that trickles in)
+    let ex = px | 0;
+    const level = h[ex] - p![0];
+    while (ex > 44 && ex < W - 44 && Math.abs(ex - px) < half && h[ex] > level - 8) ex += dir;
+    const at = ledge ? { x: ledge.x, y: ledge.y } : { x: ex, y: h[ex] - 4 };
+    // (a pad raised over it, or a bridge laid across, since `h` was taken: come out on top of that)
+    if (g[Math.min(rows - 1, (at.y / CELL) | 0) * cols + ((at.x / CELL) | 0)] !== AIR) { let r = 0; while (r < rows && g[r * cols + ((at.x / CELL) | 0)] === AIR) r++; at.y = Math.min(at.y, r * CELL - CELL); }
+    out.push({ ...at, t: WATER, target: count(WATER, box), box, cap: count(WATER, [0, 0, cols - 1, rows - 1]) + 700 });
   };
-  if (biome === 'hills') spring(lowest(), 150);
-  else if (biome === 'peaks') spring(lowest(), 190);
-  else if (biome === 'canyon') spring(lowest(), W * 0.2);
+  const p = pond(biome, W);
+  if (p) spring(lowest(), p[1]);
   else if (biome === 'caldera') {
     const px = Math.round(coneX);
     let rim = H;

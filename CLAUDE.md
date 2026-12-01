@@ -42,12 +42,14 @@ render loop is imperative — React never re-renders in the hot loop.
 ```
 src/
   data/      typed content tables (weapons, biomes, times, weather, levels, shapes, options)
-  engine/    pure engine — constants, rng, math, grid, sim, mapgen, color, types, bridge, and
+  engine/    pure engine — constants, rng, math, grid, sim, mapgen, flow (streams, cave-ins, tides),
+             color, types, bridge, and
              engine.ts: ONE Engine class = port of the vanilla c_play.js (turns, firing,
              projectiles, impact, damage, tanks, save/restore) + d_ai_loop.js (AI + sim loop) +
              b_world.js setup. Two module-level globals in the original (S = game, G = grid) are
              the engine's `S` / `G` fields.
   render/    imperative canvas: terrain.ts (shade cache), sprites.ts (+ weapon-icon DSL), draw.ts;
+             ambient.ts (the living scenery: waterfalls, wildlife, sky effects; cosmetic only);
              glow.ts (optional WebGL bloom laid over the field)
   audio/     WebAudio sfx (implements AudioBridge); music.ts (optional music: loops the track in public/music/)
   game/      controller.ts (owns engine + renderer + rAF loop + input + settings + resume),
@@ -62,7 +64,8 @@ tests/
              ai (solver fidelity, match tallies, beams always land), tracer-hiccup-snapshot
              (options, AI awareness, snapshot validation, turn timer, teams, id migration), record
              (lifetime record, winner flags, names, map codes, series), mapgen (terrain invariants
-             across every biome/size/seat count), gamepad
+             across every biome/size/seat count), gamepad, environment (streams and waterfalls,
+             cave-ins, tides, eruptions)
   e2e/       Playwright — match matrix, playground, human, resume, perf (FAST time-warp shim),
              ui (dialogs, draft, pause/leave, crash recovery, how-to-play, share + record, glow,
              codex, series + map code, teams + timer),
@@ -155,6 +158,32 @@ tests/
   or hillside, open at one end, always ending in solid rock) and lays `span()`s (a turfed slab rim to
   rim over a pit or crater). `dropFloaters()` then deletes any ground not joined to bedrock, and
   `tests/unit/mapgen.test.ts` asserts nothing floats. The sealed `tube()` is now lava-only.
+- **Running water is traced, not simulated:** each water spring has a `Stream` (`engine.streams`,
+  derived, never saved): `flow.traceStream()` walks from the spring down through the grid as it is
+  now (drop through air, run to the nearest lower ground within `REACH`), so blasting the cliff or
+  cutting a channel re-routes it. `retrace()` runs every 6 ticks. The spring's turn-by-turn refill
+  (`regenSources()`) lands where the stream ENDS, so a diverted stream floods somewhere new, up to
+  the source's map-wide `cap`. A buried spring is plugged; in snow it freezes. Running water is wet
+  (`wetAt()` / `inStream()`: it conducts, and douses a burning tank). The falls themselves come
+  from `mapgen.waterfall()`: a bluff with a notched lip at the pond's edge, built only where it
+  keeps clear of every seat (crowded maps get a seep on the bank instead).
+- **Unsupported ground caves in:** `flow.collapse()` turns every solid cell no longer joined to
+  bedrock (4-way, through ground or standing liquid) into `LOOSE` rubble, which the solver drops.
+  `engine.caveIn()` runs it 12 ticks after any carve (`unsound`) and once more as a shot settles.
+  Don't add a terrain-removing path that skips `this.carve` / `this.blob` without setting `unsound`.
+- **The Islands have a tide:** `TIDE` (cells, by round: out, back, in, back) is applied by
+  `turnTide()` when the round turns, via `flow.setSea()`. The level is a function of `S.round`, so
+  a resumed match carries on from the right place. Rising fills everything open to the sky below
+  the waterline (as the map's sea was first laid), so a crater dug below the tide line floods.
+  12px is the most it moves; pads stand 42px up. Not in the playground.
+- **The Caldera erupts:** `mountain()` (called from `hazard()`, on the last shot of a round) rumbles
+  at the end of rounds 1, 4, 7... and erupts at the end of rounds 2, 5, 8... It throws two lava
+  bombs (bits, no damage) only at hollows that will hold them, at least `ERUPT_CLEAR` px from every
+  tank; with no hollow it is a show and nothing more. Not in the playground or the tracer round.
+- **Scenery is render-only:** `render/ambient.ts` draws the streams (falls, mist, spray, rainbow),
+  light on water, lava glow, the volcano's plume, birds, fireflies, fish, tumbleweeds, shooting
+  stars, the aurora and sun shafts. It reads the engine and never writes to it, uses its own
+  randomness, and under reduced motion draws only the still parts. Gameplay never depends on it.
 - **Driving:** `MOVES` (3) drives a turn of `MOVE_PX` (48px; `MOVE_SNOW` in snow).
 - **Shaping uses scale with match length:** `shapeUses()` gives each tool `floor(rounds / 3)` uses
   (7 rounds = 2; under 3 rounds = none; `HEALTH_SHAPES` in a last-tank-standing match).

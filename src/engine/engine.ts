@@ -17,14 +17,15 @@ import { createRng, timeSeed, type Rng } from './rng.ts';
 import type { UIBridge, AudioBridge, Scheduler } from './bridge.ts';
 import * as grid from './grid.ts';
 import { simStep } from './sim.ts';
-import { genHeight, flatten, ease, dropFloaters, raster, features, makeSources, dryPads } from './mapgen.ts';
+import { genHeight, flatten, ease, dropFloaters, raster, features, makeSources, dryPads, waterfall, rockFace } from './mapgen.ts';
+import { traceStream, onStream, collapse, setSea } from './flow.ts';
 import { WEAPONS, WEAPON_IDS, KINDS, MYSTERY_POOL, TRACER, ID_ALIASES, type WeaponSpec } from '../data/weapons.ts';
 import { BIOMES } from '../data/biomes.ts';
 import { TIMES } from '../data/times.ts';
 import { WEATHER } from '../data/weather.ts';
 import { LEVELS, type Level } from '../data/levels.ts';
 import type {
-  Game, Grid, Tank, Projectile, MatchConfig, Env, DraftView, GameOverResult, Preview, Part, TankStats,
+  Game, Grid, Tank, Projectile, MatchConfig, Env, DraftView, GameOverResult, Preview, Part, TankStats, Stream,
 } from './types.ts';
 
 /** A no-damage "support" weapon (bubble, hop, dirt): useful, but it can't finish a
@@ -56,6 +57,14 @@ const MOVES = 3, MOVE_PX = 48, MOVE_SNOW = 30;
 const CONDUCT = 300;
 /** Arc Coil's jump and Electric Putty's trigger reach this many times farther when water is involved. */
 const WET_REACH = 1.5;
+/** The Islands' tide, in cells above the mean sea line, by round: out, back, in, back. 6 cells is
+ *  12px, well short of the 42px every pad stands above the sea, so the tide alone never floods a
+ *  seat: it bares sandbars to drive across, then fills the craters dug since. */
+const TIDE = [0, -6, 0, 6];
+/** The Caldera erupts at the end of every third round, and rumbles a round ahead as a warning. */
+const ERUPT_EVERY = 3;
+/** An eruption's lava bombs come down at least this far (px) from every tank still in the match. */
+const ERUPT_CLEAR = 70;
 const newStats = (): TankStats => ({ shots: 0, hits: 0, best: 0, kills: 0, taken: 0, cur: 0 });
 
 export class Engine {
@@ -72,6 +81,10 @@ export class Engine {
   reduced = false;
   stable: Record<string, unknown> = {};
   gen = 0; // bumps when the terrain is (re)built, so the renderer rebuilds its cache
+  /** Running water (springs' streams and waterfalls), retraced from the grid as the ground changes. */
+  streams: Stream[] = [];
+  /** The ground has been cut into since the last cave-in check (see caveIn()). */
+  private unsound = false;
 
   private acc = 0;
   readonly FOG: Fog[];
@@ -114,8 +127,8 @@ export class Engine {
   private solidTop(x: number) { return grid.solidTop(this.G, x); }
   private solidBelow(x: number, y: number) { return grid.solidBelow(this.G, x, y); }
   private surfaceY(x: number) { return grid.surfaceY(this.G, x); }
-  private carve(cx: number, cy: number, r: number, ej: number, crumble?: boolean) { return grid.carve(this.G, this.rng, this.S.bits, cx, cy, r, ej, crumble); }
-  private blob(cx: number, cy: number, rx: number, ry: number, t: number, only: (c: number) => boolean) { grid.blob(this.G, cx, cy, rx, ry, t, only); }
+  private carve(cx: number, cy: number, r: number, ej: number, crumble?: boolean) { this.unsound = true; return grid.carve(this.G, this.rng, this.S.bits, cx, cy, r, ej, crumble); }
+  private blob(cx: number, cy: number, rx: number, ry: number, t: number, only: (c: number) => boolean) { if (t === AIR) this.unsound = true; grid.blob(this.G, cx, cy, rx, ry, t, only); }
   private fillCells(x0: number, y0: number, x1: number, y1: number, t: number, only: (c: number) => boolean) { grid.fillCells(this.G, x0, y0, x1, y1, t, only); }
   private deposit(x: number, y: number, t: number) { grid.deposit(this.G, x, y, t); }
 
@@ -222,13 +235,17 @@ export class Engine {
         for (let x = Math.max(0, xm - 150); x < Math.min(W, xm + 150); x++) if (offPad(x)) h[x] += need * Math.cos((((x - xm) / 150) * Math.PI) / 2) ** 2;
       }
     }
+    // A bluff at the pond's edge for its spring to fall from (where there is room for one).
+    const ledge = waterfall(h, W, biome, S.tanks);
     // The ground as the pond / river was placed on it: before caves and bridges change `h`, and
     // before any pad is raised. makeSources() must find the same low point features() flooded.
     const hFeat = h.slice();
-    this.G = grid.makeGrid(W, H); raster(this.G, h); features(this.G, this.rng, biome, h, S.tanks, S.pal.sea || 0, coneX); dropFloaters(this.G, h);
+    this.G = grid.makeGrid(W, H); raster(this.G, h); if (ledge) rockFace(this.G, ledge);
+    features(this.G, this.rng, biome, h, S.tanks, S.pal.sea || 0, coneX); dropFloaters(this.G, h);
     dryPads(this.G, h, S.tanks);
-    S.sources = makeSources(this.G, biome, hFeat, S.tanks, coneX);
+    S.sources = makeSources(this.G, biome, hFeat, S.tanks, coneX, ledge);
     this.G.act = [0, 0, this.G.cols - 1, this.G.rows - 1]; this.G.dirty = null;
+    this.unsound = false; this.retrace();
     for (const t of S.tanks) t.y = Math.round(h[Math.round(t.x)] / CELL) * CELL;
     const np = Math.round((13 * W) / REF);
     for (let i = 0; i < np * 2 && S.props.length < np; i++) {
@@ -394,7 +411,7 @@ export class Engine {
     // Fire damage-over-time (Barrier-Be-Gone) bites at the start of the victim's turn.
     if (t.burning && t.burning > 0 && !t.dead) {
       // Rain puts fires out; otherwise the burn bites for 8 and ticks down.
-      if (S.precip === 'rain') { t.burning = 0; this.floatText(t, 'doused', '#9fd4f0'); this.smokePuff(t.x, t.y - 12, 10, true); }
+      if (S.precip === 'rain' || this.inStream(t.x, t.y - 6, 14)) { t.burning = 0; this.floatText(t, 'doused', '#9fd4f0'); this.smokePuff(t.x, t.y - 12, 10, true); }
       else { t.burning--; this.hurt(t, 8, -1); this.smokePuff(t.x, t.y - 12, 10, true); this.audio.sizzle(); }
     }
     if (S.health && !t.weapons.length) { t.weapons = this.dealArsenal(ARSENAL); t.sel = 0; this.floatText(t, 'resupplied', t.color); }
@@ -430,14 +447,107 @@ export class Engine {
     let next = -1;
     for (let i = 1; i <= n; i++) { const k = (prev + i) % n; if (!S.tanks[k].dead && (S.health || S.shots[k] > 0)) { next = k; break; } }
     if (next < 0) return this.gameOver();
-    S.turn = next; if (next <= prev) S.round++;
+    S.turn = next; if (next <= prev) { S.round++; this.turnTide(); }
     this.rollWind(next <= prev); this.startAim();
+  }
+
+  /** Is the shot now settling the last of its round (nobody after the shooter still has a turn)? */
+  private lastOfRound(): boolean {
+    const S = this.S;
+    return !S.tanks.some((k, i) => i > S.turn && !k.dead && (S.health || S.shots[i] > 0));
+  }
+
+  /** The Islands' tide turns with the round (see TIDE): the sea is drawn down or let back in. */
+  private turnTide(): void {
+    const S = this.S, sea = S.pal.sea;
+    if (!sea || S.sandbox) return;
+    const base = Math.round(sea / CELL), was = TIDE[(S.round - 2) & 3], now = TIDE[(S.round - 1) & 3];
+    if (was === now) return;
+    setSea(this.G, base - was, base - now);
+    S.floats.push({ x: this.W / 2, y: sea - 70, t: 0, text: now > 0 ? 'High tide' : now < 0 ? 'Low tide' : was > 0 ? 'The tide goes out' : 'The tide comes in', c: WATERC });
+    for (const k of S.tanks) k.rangeN = 0;
+  }
+
+  /**
+   * The Caldera's mountain. At the end of the round before an eruption it rumbles (a warning, no
+   * more); at the end of the next it throws two lava bombs out of the crater. They do no damage
+   * where they land, and they are thrown only at hollows that will hold them (a dip in the flank,
+   * a side cone's crater, a crater a shot has dug) at least ERUPT_CLEAR px from every tank, so the
+   * lava stays where it falls instead of running down onto a pad: ground to avoid, and to use.
+   * Returns true when it erupted (the match then waits for the lava to land).
+   */
+  private mountain(): boolean {
+    const S = this.S, W = this.W, v = S.sources.find((s) => s.vent);
+    if (!v || S.sandbox || S.tracerRound || !this.lastOfRound()) return false;
+    const k = S.round % ERUPT_EVERY, x0 = v.x, y0 = Math.max(20, this.surfaceY(x0) - 8), fx = this.fx;
+    if (k !== ERUPT_EVERY - 1 && k !== ERUPT_EVERY - 2) return false;
+    const erupt = k === ERUPT_EVERY - 1;
+    S.shake = Math.min(18, S.shake + (erupt ? 14 : 7)); this.audio.thunder();
+    S.floats.push({ x: x0, y: y0 - 56, t: 0, text: erupt ? 'Eruption!' : 'The mountain rumbles', c: LAVAC });
+    for (let i = 0; i < (erupt ? 10 : 5) && S.puffs.length < 90; i++) S.puffs.push({ x: x0 + fx.rand(-26, 26), y: y0 - fx.rand(0, 30), vx: fx.rand(-16, 16), vy: -fx.rand(26, 70), t: 0, life: fx.rand(1.4, 2.6), r: fx.rand(12, 24), dark: true });
+    for (let i = 0; i < (erupt ? 60 : 16) && S.embers.length < 260; i++) { const a = fx.rand(Math.PI * 1.15, Math.PI * 1.85), sp = fx.rand(120, erupt ? 520 : 260); S.embers.push({ x: x0 + fx.rand(-18, 18), y: y0, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: 0, life: fx.rand(0.8, 2), c: i % 2 ? '#ffb866' : '#ff7a3c', s: fx.rand(2, 3.4), spark: true }); }
+    if (!erupt) return false;
+    S.flash = Math.max(S.flash, 0.35); this.audio.boom(90);
+    const gr = S.g * 1.25; // what stepBits pulls a flying bit down with
+    // Hollows within range: low points with ground at least 6px higher inside 44px on both sides.
+    const hollows: number[] = [], rim = (x: number, dir: number, y: number): boolean => { for (let d = 4; d <= 44; d += 4) if (this.surfaceY(x + dir * d) <= y - 6) return true; return false; };
+    for (let x = 34; x < W - 34; x += 4) {
+      const d = Math.abs(x - x0), y = this.surfaceY(x);
+      if (d < 84 || d > 560 || y > H - 20 || this.surfaceY(x - 4) > y || this.surfaceY(x + 4) > y) continue;
+      if (rim(x, -1, y) && rim(x, 1, y) && S.live.every((t) => Math.abs(t.x - x) > ERUPT_CLEAR)) hollows.push(x);
+    }
+    for (let b = 0; b < 2 && hollows.length; b++) {
+      const tx = hollows[Math.min(hollows.length - 1, (this.rnd() * hollows.length) | 0)];
+      const T = this.rand(1.5, 2), vx = (tx - x0) / T, vy = (this.surfaceY(tx) - y0) / T - (gr * T) / 2;
+      for (let i = 0; i < 22; i++) S.bits.push({ x: x0 + this.rand(-4, 4), y: y0 - this.rand(0, 6), vx: vx + this.rand(-8, 8), vy: vy + this.rand(-8, 8), t: LAVA });
+    }
+    for (const t of S.tanks) t.rangeN = 0;
+    return true;
+  }
+
+  /**
+   * Let go of any ground that has lost its footing (see flow.collapse): the rubble falls, piles up,
+   * and buries whoever is under it. Returns true when something came down.
+   */
+  private caveIn(): boolean {
+    this.unsound = false;
+    const hit = collapse(this.G);
+    if (!hit) return false;
+    if (hit.n >= 40) {
+      const S = this.S, fx = this.fx, bx = hit.box, x = ((bx[0] + bx[2]) / 2) * CELL, y = bx[3] * CELL, w = (bx[2] - bx[0]) * CELL;
+      S.shake = Math.min(18, S.shake + 3 + hit.n / 90); this.audio.thud();
+      for (let i = 0; i < 4 && S.puffs.length < 90; i++) S.puffs.push({ x: x + fx.rand(-0.5, 0.5) * w, y: y + fx.rand(-6, 6), vx: fx.rand(-14, 14), vy: -fx.rand(8, 22), t: 0, life: fx.rand(0.9, 1.6), r: fx.rand(8, 16), dark: false });
+      for (const k of S.tanks) k.rangeN = 0;
+    }
+    return true;
+  }
+
+  /** Re-trace every spring's stream from the ground as it is now (see flow.traceStream). */
+  private retrace(): void {
+    const S = this.S, out: Stream[] = [], frozen = S.env.weather === 'snow';
+    for (const s of S.sources) {
+      if (s.vent) continue;
+      // A spring whose ground has been blown out from under it comes out of the rock lower down.
+      while (s.y < H - 14 && this.cellAt(s.x, s.y) === AIR && this.cellAt(s.x, s.y + CELL) === AIR) s.y += CELL;
+      const st = traceStream(this.G, s.x, s.y, s.t);
+      if (st) { st.frozen = frozen; st.sx = s.x; out.push(st); }
+    }
+    this.streams = out;
+  }
+
+  private streamOf(s: { x: number }): Stream | undefined { return this.streams.find((q) => q.sx === s.x); }
+
+  /** Is (x, y) in running water: a stream's bed or the foot of its falls (within `pad` px)? */
+  inStream(x: number, y: number, pad = 10): boolean {
+    for (const st of this.streams) if (!st.frozen && onStream(st, x, y, pad)) return true;
+    return false;
   }
 
   private hazard(): boolean {
     const S = this.S;
     S.hazardDone = true;
     const w = S.env.weather, W = this.W;
+    if (this.mountain()) return true;
     if (w === 'storm' && this.rnd() < 0.4) {
       const x = this.rand(40, W - 40), y = this.surfaceY(x);
       this.bolt(x + this.rand(-90, 90), -10, x, y, '#ffffff'); S.flash = 1;
@@ -564,7 +674,7 @@ export class Engine {
     S.traces = S.tanks.map(() => null);
     const marks = d.marks as Game['marks'] | undefined;
     S.marks = S.tanks.map((_t, i) => (marks && Array.isArray(marks[i]) ? marks[i] : null));
-    this.gen++;
+    this.gen++; this.unsound = false; this.retrace();
     this.ui.closeOverlays(); this.ui.onBuildCards(); this.startAim();
   }
 
@@ -651,12 +761,24 @@ export class Engine {
     const S = this.S;
     if (!S.sources.length) return;
     const g = this.G.g, cols = this.G.cols, rows = this.G.rows;
+    this.retrace();
     for (const s of S.sources) {
       let n = 0;
       for (let r = Math.max(0, s.box[1]); r <= Math.min(rows - 1, s.box[3]); r++)
         for (let c = Math.max(0, s.box[0]); c <= Math.min(cols - 1, s.box[2]); c++) if (g[r * cols + c] === s.t) n++;
       if (n >= s.target) continue; // feature already full — rest quietly
       const pulse = Math.min(s.vent ? 24 : 42, (s.target - n)); // cells welled up this turn; the solver carries them down
+      if (!s.vent) {
+        // A spring's water arrives where its stream ends: the old pool, or wherever it has been
+        // turned to. Nothing arrives from a buried or frozen spring, or once the map holds its fill.
+        const st = this.streamOf(s);
+        if (!st || st.frozen) continue;
+        if (s.cap != null) { let all = 0; for (let i = 0; i < g.length; i++) if (g[i] === s.t) all++; if (all >= s.cap) continue; }
+        // (spread over the open columns around where it lands: the cliff face beside a fall takes none)
+        const open = [0, -1, 1, -2, 2, -3, 3].map((o) => st.ex + o * CELL).filter((x) => !this.solidAt(x, st.ey));
+        for (let k = 0; k < pulse && open.length; k++) this.deposit(open[k % open.length], st.ey, s.t);
+        continue;
+      }
       for (let k = 0; k < pulse; k++) this.deposit(s.x + ((k % 7) - 3) * CELL, s.y, s.t);
       if (s.vent) { this.smokePuff(s.x, s.y - 10, 14, true); if (S.puffs.length < 60) this.debris(s.x, s.y, 10, LAVAC); }
     }
@@ -1480,7 +1602,7 @@ export class Engine {
   /** Water at or right beside a point: a pond's surface, its bank, or the feet of a tank wading in it. */
   wetAt(x: number, y: number): boolean {
     for (const dx of [-6, 0, 6]) for (const dy of [-6, 0, 6]) if (this.cellAt(clamp(x + dx, 0, this.W - 1), clamp(y + dy, 0, H - 1)) === WATER) return true;
-    return false;
+    return this.inStream(x, y, 12); // ...or running water: a stream's bed, the curtain of a waterfall
   }
   /**
    * Water carries a charge. An electric strike that lands in or beside water also shocks every
@@ -1853,6 +1975,8 @@ export class Engine {
     }
     if (S.bits.length) this.stepBits();
     simStep(this.G, (sx, sy) => { if (S.puffs.length < 70) S.puffs.push({ x: sx, y: sy, vx: this.rand(-10, 10), vy: -this.rand(20, 44), t: 0, life: this.rand(0.6, 1.1), r: this.rand(6, 11), dark: false }); });
+    if (this.unsound && S.tickN % 12 === 0) this.caveIn();
+    if (S.tickN % 6 === 0 && S.sources.length) this.retrace();
     for (const t of S.tanks) this.stepTank(t);
     if (this.G.act && S.tickN % 3 === 0) this.burySlides();
     if (S.tickN % 30 === 0) S.props = S.props.filter((p) => this.solidAt(p.x, p.y0 + 2));
@@ -1861,7 +1985,8 @@ export class Engine {
       const busy = S.projs.length || S.events.length || S.holes.length || S.tanks.some((k) => (k.falling && k.fallT > 0.15) || k.moveLeft > 0) || S.bits.some((b) => !b.rain);
       if (busy) { S.settleT = 0; S.flowT = 0; }
       else if (this.G.act && (S.flowT += DT) < 1.6) S.settleT = 0;
-      else if ((S.settleT += DT) > 0.7) {
+      else if ((S.settleT += DT) > 0.7 && this.caveIn()) { S.settleT = 0; S.flowT = 0; } // one last look, with the liquids at rest
+      else if (S.settleT > 0.7) {
         if (!S.health && !S.tracerRound && S.shots.every((v) => v === 0)) for (const b of S.bombs) b.fuse = 0;
         const due = S.bombs.filter((b) => b.fuse <= 0);
         if (due.length) { S.bombs = S.bombs.filter((b) => b.fuse > 0); for (const b of due) this.explode(b.x, b.y, b.r, b.dmg, b.owner); S.settleT = 0; }

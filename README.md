@@ -4,7 +4,9 @@ A ground-up rewrite of Crater Club (originally a single hand-assembled `index.ht
 efficient, low-latency React + TypeScript app, with a pure, deterministic game engine and
 thorough automated test coverage. Full feature parity with the original, and then some: 100
 weapons (the original 50 plus 50 new ones built from the same engine mechanics), the cellular
-terrain/fluid sim, 7 biomes × 5 times × 6 weather, 4 AI tiers, volleys/health modes, teams,
+terrain/fluid sim, 7 biomes × 5 times × 6 weather, living maps (waterfalls that re-route when
+their cliff is blasted, cave-ins, a tide on the Islands, eruptions on the Caldera, and scenery
+that moves), 4 AI tiers, volleys/health modes, teams,
 draft/random deal, the playground, and snapshot/resume.
 
 ## Commands
