@@ -336,6 +336,9 @@ export class Renderer {
       if (preview === 'dig') {
         const a = (t.angle * Math.PI) / 180;
         ctx.strokeStyle = t.color; ctx.lineWidth = 22; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(t.x, t.y - 9); ctx.lineTo(t.x + Math.cos(a) * 104, t.y - 9 - Math.sin(a) * 104); ctx.stroke(); ctx.lineCap = 'butt';
+      } else if (preview === 'bridge') {
+        const [x0, y0, x1, y1] = eng.bridgeLine(t);
+        ctx.strokeStyle = t.color; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x0, y0 + 2.5); ctx.lineTo(x1, y1 + 2.5); ctx.stroke();
       } else {
         const boxes = preview === 'wall' ? eng.wallBoxes(t) : [eng.shapeBox(t, preview)];
         const fillA = reduced ? 0.5 : 0.36 + 0.14 * Math.sin(T * 6);

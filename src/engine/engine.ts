@@ -17,7 +17,7 @@ import { createRng, timeSeed, type Rng } from './rng.ts';
 import type { UIBridge, AudioBridge, Scheduler } from './bridge.ts';
 import * as grid from './grid.ts';
 import { simStep } from './sim.ts';
-import { genHeight, flatten, raster, features, makeSources, dryPads } from './mapgen.ts';
+import { genHeight, flatten, ease, raster, features, makeSources, dryPads } from './mapgen.ts';
 import { WEAPONS, WEAPON_IDS, KINDS, MYSTERY_POOL, TRACER, ID_ALIASES, type WeaponSpec } from '../data/weapons.ts';
 import { BIOMES } from '../data/biomes.ts';
 import { TIMES } from '../data/times.ts';
@@ -46,6 +46,10 @@ const SHOT_LIFE = 40;
 /** How far past its blast radius Danger Rope and Magnablobs still catch a rival (px, to the tank's
  *  centre): about a tank's half-width, so the blast has to touch the tank. */
 const SNARE_REACH = 14;
+/** Steepest a Bridge may be laid, in degrees above or below level: about the steepest a tank climbs. */
+const BRIDGE_TILT = 35;
+/** Drives a tank gets each turn, and how far each one carries it (less in snow). */
+const MOVES = 3, MOVE_PX = 48, MOVE_SNOW = 30;
 /** How far a charge runs through water from an electric strike to a rival standing in it. */
 const CONDUCT = 300;
 /** Arc Coil's jump and Electric Putty's trigger reach this many times farther when water is involved. */
@@ -134,7 +138,7 @@ export class Engine {
     const ai = type !== 'human';
     return {
       id, name: name || SEATS[id].name, color: SEATS[id].c, x, y: 0, vy: 0, falling: false, afloat: false,
-      angle: x < this.W / 2 ? 60 : 120, power: 60, weapons: [], sel: 0, fuel: 2, moveLeft: 0, moveDir: 0,
+      angle: x < this.W / 2 ? 60 : 120, power: 60, weapons: [], sel: 0, fuel: MOVES, moveLeft: 0, moveDir: 0,
       isAI: ai, level: ai && type !== 'target' ? type : null, hitLast: 0, rangeN: 0, lastFoe: -1,
       hp, dead: false, shield: 0, hiccup: false, rooted: 0, burning: 0, pending: null, recoil: 0, usedShapes: [], fallT: 0,
       hi: mix(SEATS[id].c, '#ffffff', 0.42), lo: mix(SEATS[id].c, '#120d1c', 0.4),
@@ -200,6 +204,9 @@ export class Engine {
       S.scores.push(0); S.shots.push(cfg.volleys); S.traces.push(null); S.marks.push(null);
     });
     S.live = S.tanks.slice();
+    // Gentle, drivable ground around every seat. (The pads are level already and stay so: easing
+    // starts at each pad's edge.)
+    ease(h, W, S.tanks.map((t) => t.x));
     // Islands need a sea. On a small or crowded map every valley can end up above the waterline
     // (the hills are low and each tank's pad is lifted clear of it), so sink the lowest ground that
     // is off the pads until it is under water.
@@ -379,7 +386,7 @@ export class Engine {
     const S = this.S;
     this.regenSources();
     S.phase = 'aim'; S.settleT = 0; S.aiPlan = null; this.armed = false; this.preview = null;
-    const t = this.cur(); t.fuel = 2; // usedShapes is NOT reset here — shaping is capped per match, not per turn
+    const t = this.cur(); t.fuel = MOVES; // usedShapes is NOT reset here — shaping is capped per match, not per turn
     // Fire damage-over-time (Barrier-Be-Gone) bites at the start of the victim's turn.
     if (t.burning && t.burning > 0 && !t.dead) {
       // Rain puts fires out; otherwise the burn bites for 8 and ticks down.
@@ -574,10 +581,18 @@ export class Engine {
     const d = this.facing(t);
     // Wall: set well forward of the barrel so it shields without blocking your own shot.
     if (tool === 'wall') { const x0 = t.x + d * 46, f = Math.min(t.y + 60, this.solidBelow(x0 + d * 7, t.y - 30)); return [Math.min(x0, x0 + d * 14), f - 54, Math.max(x0, x0 + d * 14), f + 1]; }
-    if (tool === 'bridge') return [Math.min(t.x + d * 14, t.x + d * 176), t.y, Math.max(t.x + d * 14, t.x + d * 176), t.y + 5];
+    if (tool === 'bridge') { const [x0, y0, x1, y1] = this.bridgeLine(t); return [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1) + 5]; }
     // Burrow: the mound it raises (used for the preview); the dig/doShape build it directly.
     if (tool === 'burrow') return [t.x - 26, t.y - 64, t.x + 26, t.y + 2];
     return [t.x - 17, t.y, t.x + 17, t.y + 46];
+  }
+  /**
+   * The Bridge's deck line: from the foot of the tank, 176px out along the barrel. It follows the
+   * aim up or down, but no steeper than BRIDGE_TILT either way, so a tank can always drive it.
+   */
+  bridgeLine(t: Tank): [number, number, number, number] {
+    const d = this.facing(t), up = clamp(d > 0 ? t.angle : 180 - t.angle, -BRIDGE_TILT, BRIDGE_TILT) * (Math.PI / 180);
+    return [t.x, t.y, t.x + d * Math.cos(up) * 176, t.y - Math.sin(up) * 176];
   }
   /** The two brick walls the Wall tool raises, one to each side of the tank (the old Bunker shape). */
   wallBoxes(t: Tank): [number, number, number, number][] {
@@ -609,8 +624,9 @@ export class Engine {
       // The Wall tool now raises Bunker-style brick walls on BOTH sides of the tank.
       for (const b of this.wallBoxes(t)) this.fillCells(b[0], b[1], b[2], b[3], BUILT, grid.notSolid);
     } else {
-      const b = this.shapeBox(t, tool);
-      this.fillCells(b[0], b[1], b[2], b[3], BUILT, grid.notSolid);
+      // Bridge: a 5px deck laid column by column along bridgeLine().
+      const [x0, y0, x1, y1] = this.bridgeLine(t), n = Math.ceil(Math.abs(x1 - x0));
+      for (let i = 0; i <= n; i++) { const x = lerp(x0, x1, i / n), y = lerp(y0, y1, i / n); this.fillCells(x, y, x + 1, y + 5, BUILT, grid.notSolid); }
     }
     if (!S.sandbox) t.usedShapes.push(tool);
     this.preview = null;
@@ -1488,7 +1504,7 @@ export class Engine {
     const S = this.S;
     if ((t.fuel <= 0 && !S.sandbox) || t.moveLeft > 0 || this.isBuried(t) || (!!t.rooted && t.rooted > 0) || (!!t.jammed && t.jammed > 0)) return false;
     if (!S.sandbox) t.fuel--;
-    t.moveLeft = S.env.weather === 'snow' ? 26 : 40; t.moveDir = dir; // deep snow bogs the treads
+    t.moveLeft = S.env.weather === 'snow' ? MOVE_SNOW : MOVE_PX; t.moveDir = dir; // deep snow bogs the treads
     for (const k of S.tanks) k.rangeN = 0;
     S.traces[t.id] = null;
     this.audio.drive();
