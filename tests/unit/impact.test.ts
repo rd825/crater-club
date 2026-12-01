@@ -327,6 +327,30 @@ describe('reworked weapons & terraform', () => {
     expect(shock(true, false)).toBe(0);
   });
 
+  it('the Bridge starts at the foot of the tank and follows the aim, up or down', () => {
+    const deck = (angle: number): { rise: number; atFoot: boolean } => {
+      const { eng, me } = arena(111);
+      for (let i = 0; i < eng.G.g.length - eng.G.cols * 5; i++) eng.G.g[i] = AIR; // open air: nothing in the bridge's way
+      me.angle = angle;
+      expect(eng.doShape(me, 'bridge')).toBe(true);
+      const d = angle <= 90 ? 1 : -1, top = (x: number): number => { for (let y = 0; y < 590; y += CELL) if (eng.G.g[(y / CELL) * eng.G.cols + ((x / CELL) | 0)] === BUILT) return y; return -1; };
+      return { rise: top(me.x + d * 4) - top(me.x + d * 120), atFoot: Math.abs(top(me.x + d * 2) - me.y) <= 4 };
+    };
+    expect(deck(0)).toMatchObject({ atFoot: true });
+    expect(Math.abs(deck(0).rise)).toBeLessThanOrEqual(2);
+    expect(deck(20).rise).toBeGreaterThan(30);   // climbs with the barrel
+    expect(deck(160).rise).toBeGreaterThan(30);  // ...facing either way
+    expect(deck(-20).rise).toBeLessThan(-30);    // and descends when you aim down
+    expect(deck(80).rise).toBeLessThan(90);      // never steeper than a tank can drive (35°)
+  });
+
+  it('a tank gets three drives a turn', () => {
+    const { eng, me } = arena(111);
+    expect(me.fuel).toBe(3);
+    expect(eng.startMove(me, 1)).toBe(true);
+    expect(me.moveLeft).toBe(48);
+  });
+
   it('Fling knocks the struck tank sideways', () => {
     const { eng } = arena(111);
     const me = eng.cur();

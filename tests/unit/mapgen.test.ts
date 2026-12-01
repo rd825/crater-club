@@ -195,6 +195,29 @@ describe('tank placement', () => {
   });
 });
 
+describe('traversable ground', () => {
+  // Drive each tank both ways with its three moves, on the real stepTank. On an uncrowded map
+  // (crowded ones are hemmed in by neighbours) a tank must be able to get somewhere: the ground
+  // around every pad is eased until it is drivable.
+  it('every tank on a 2-4 player map can drive at least 60px from its pad in some direction', () => {
+    const bad: string[] = [];
+    eachWorld((eng, tag) => {
+      eng.S.tracerRound = false; eng.S.phase = 'aim';
+      eng.S.tanks.forEach((t, i) => {
+        let best = 0;
+        for (const dir of [-1, 1]) {
+          const x0 = t.x, y0 = t.y;
+          for (let m = 0; m < 3; m++) { t.fuel = 1; t.moveLeft = 0; if (!eng.startMove(t, dir)) break; for (let k = 0; k < 200 && t.moveLeft > 0; k++) eng.advance(1 / 60); }
+          best = Math.max(best, Math.abs(t.x - x0));
+          t.x = x0; t.y = y0; t.moveLeft = 0; t.vy = 0; t.falling = false;
+        }
+        if (best < 60) bad.push(`${tag}: seat ${i} only gets ${best.toFixed(0)}px`);
+      });
+    }, { counts: [2, 4] });
+    expect(bad).toEqual([]);
+  });
+});
+
 describe('biome signatures', () => {
   // What each biome's `features` pass always (true) or never (false) leaves in the grid. Missing
   // entries are placed by trial and can come up empty: Mesa's water pocket, the Canyon's lava.

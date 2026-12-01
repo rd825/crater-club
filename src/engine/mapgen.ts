@@ -27,11 +27,23 @@ const sines = (x: number, cs: Sine[]): number => {
  * Raise (amt > 0) or sink (amt < 0) one landform centred on c: `flat` px of level top to each
  * side, then `slope` px of smooth shoulder. Narrow and tall makes a spire, wide and low a knoll.
  */
-function landform(h: Float32Array, W: number, c: number, flat: number, slope: number, amt: number): void {
-  for (let x = Math.max(0, Math.floor(c - flat - slope)); x <= Math.min(W - 1, Math.ceil(c + flat + slope)); x++) {
-    const d = Math.abs(x - c), w = d <= flat ? 1 : 1 - (d - flat) / slope;
+function landform(h: Float32Array, W: number, c: number, flat: number, slope: number, amt: number, slopeR = slope): void {
+  for (let x = Math.max(0, Math.floor(c - flat - slope)); x <= Math.min(W - 1, Math.ceil(c + flat + slopeR)); x++) {
+    const d = Math.abs(x - c), w = d <= flat ? 1 : 1 - (d - flat) / (x < c ? slope : slopeR);
     h[x] -= amt * w * w * (3 - 2 * w);
   }
+}
+
+/** Shoulder length that keeps a landform `amt` px tall gentle enough for a tank to drive up. */
+const ramp = (amt: number): number => Math.abs(amt) * 2.2;
+
+/**
+ * A pit or a crag with one sheer face and one ramp, so it still blocks a shot and still reads as a
+ * cliff, but a tank that ends up in it (or wants to stand on it) has a way.
+ */
+function oneWay(rng: Rng, h: Float32Array, W: number, c: number, flat: number, steep: number, amt: number): void {
+  if (rng.rand(0, 1) < 0.5) landform(h, W, c, flat, steep, amt, ramp(amt));
+  else landform(h, W, c, flat, ramp(amt), amt, steep);
 }
 
 /** Level a stretch to its own mean height: a bench or shelf cut into whatever slope is there. */
@@ -54,35 +66,35 @@ function bench(h: Float32Array, W: number, c: number, half: number): void {
 function detail(rng: Rng, biome: string, h: Float32Array, W: number, coneX: number): void {
   const s = W / REF, n = (k: number): number => Math.max(1, Math.round(k * s)), at = (): number => rng.rand(60, W - 60);
   switch (biome) {
-    case 'mesa': // hoodoos standing on the terraces, and a slot gulch cut through them
-      for (let i = 0; i < n(2); i++) landform(h, W, at(), rng.rand(7, 13), rng.rand(7, 12), rng.rand(46, 88));
-      landform(h, W, at(), rng.rand(10, 18), rng.rand(10, 16), -rng.rand(40, 70));
+    case 'mesa': // hoodoos (sheer on one face, a climb on the other), and a slot gulch with one wall you can drive
+      for (let i = 0; i < n(2); i++) oneWay(rng, h, W, at(), rng.rand(7, 13), rng.rand(7, 12), rng.rand(46, 88));
+      oneWay(rng, h, W, at(), rng.rand(10, 18), rng.rand(10, 16), -rng.rand(40, 70));
       break;
-    case 'peaks': // crags along the ridges, and one alpine shelf
-      for (let i = 0; i < n(5); i++) landform(h, W, at(), 0, rng.rand(12, 26), rng.rand(22, 52));
+    case 'peaks': // crags along the ridges (a cliff on one face, a climb on the other), and one alpine shelf
+      for (let i = 0; i < n(5); i++) oneWay(rng, h, W, at(), 0, rng.rand(12, 26), rng.rand(22, 52));
       bench(h, W, at(), rng.rand(40, 70));
       break;
     case 'islands': // sea stacks, and a broad shoal
-      for (let i = 0; i < n(3); i++) landform(h, W, at(), rng.rand(6, 12), rng.rand(8, 14), rng.rand(50, 100));
-      landform(h, W, at(), rng.rand(30, 60), rng.rand(40, 70), rng.rand(20, 40));
+      for (let i = 0; i < n(3); i++) oneWay(rng, h, W, at(), rng.rand(6, 12), rng.rand(8, 14), rng.rand(50, 100));
+      landform(h, W, at(), rng.rand(30, 60), rng.rand(60, 90), rng.rand(20, 40));
       break;
     case 'canyon': // benches stepped into the walls, and a butte standing in the gorge
       for (let i = 0; i < n(3); i++) bench(h, W, at(), rng.rand(36, 64));
-      landform(h, W, W / 2 + rng.rand(-90, 90), rng.rand(14, 26), rng.rand(14, 22), rng.rand(70, 120));
+      oneWay(rng, h, W, W / 2 + rng.rand(-90, 90), rng.rand(14, 26), rng.rand(14, 22), rng.rand(70, 120));
       break;
-    case 'caldera': // parasitic cones on the flanks, each with its own small crater
+    case 'caldera': // parasitic cones on the flanks, each with its own shallow crater
       for (let i = 0; i < n(2); i++) {
-        const c = clamp(coneX + (i % 2 ? 1 : -1) * W * rng.rand(0.22, 0.4), 60, W - 60);
-        landform(h, W, c, 0, rng.rand(40, 60), rng.rand(36, 64));
-        landform(h, W, c, 0, rng.rand(10, 16), -rng.rand(14, 24));
+        const c = clamp(coneX + (i % 2 ? 1 : -1) * W * rng.rand(0.22, 0.4), 60, W - 60), up = rng.rand(36, 64), dip = rng.rand(14, 24);
+        landform(h, W, c, 0, ramp(up), up);
+        landform(h, W, c, 0, ramp(dip), -dip);
       }
       break;
-    case 'moon': // rilles (collapsed lava channels) and lone massifs between the craters
-      for (let i = 0; i < n(2); i++) landform(h, W, at(), rng.rand(8, 14), rng.rand(6, 10), -rng.rand(22, 40));
-      for (let i = 0; i < n(2); i++) landform(h, W, at(), rng.rand(4, 10), rng.rand(18, 40), rng.rand(26, 60));
+    case 'moon': // rilles (collapsed lava channels, one wall fallen in) and lone massifs between the craters
+      for (let i = 0; i < n(2); i++) oneWay(rng, h, W, at(), rng.rand(8, 14), rng.rand(6, 10), -rng.rand(22, 40));
+      for (let i = 0; i < n(2); i++) oneWay(rng, h, W, at(), rng.rand(4, 10), rng.rand(18, 40), rng.rand(26, 60));
       break;
     default: // hills: knolls and hollows, and one level shelf
-      for (let i = 0; i < n(3); i++) landform(h, W, at(), rng.rand(6, 26), rng.rand(26, 60), rng.rand(-34, 44));
+      for (let i = 0; i < n(3); i++) { const c = at(), flat = rng.rand(6, 26), amt = rng.rand(-34, 44); landform(h, W, c, flat, Math.max(rng.rand(26, 60), ramp(amt)), amt); }
       bench(h, W, at(), rng.rand(45, 80));
   }
 }
@@ -90,6 +102,27 @@ function detail(rng: Rng, biome: string, h: Float32Array, W: number, coneX: numb
 export interface Height {
   h: Float32Array;
   coneX: number;
+}
+
+/**
+ * Make the ground around each seat drivable. Walking outward from the edge of a pad, no column
+ * may stand more than `cap` px above or below the one before it: 0.6 (about 30°) for the first
+ * 130px, then loosening steadily until the biome's own ground fits under it and is left alone.
+ * Tanks reposition locally, so this is where gentle ground matters; the far country keeps its drama.
+ * Deterministic (no rng). Run on the height field after the pads are flattened.
+ */
+export function ease(h: Float32Array, W: number, seats: number[]): void {
+  for (const sx of seats) for (const dir of [-1, 1]) {
+    const c = Math.round(sx);
+    let prev = h[clamp(c + dir * 18, 0, W - 1)];
+    for (let d = 19; ; d++) {
+      const x = c + dir * d;
+      if (x < 0 || x >= W || seats.some((o) => o !== sx && Math.abs(o - x) <= 60)) break; // a neighbour's pad is its own
+      const cap = d <= 130 ? 0.6 : 0.6 + ((d - 130) / 100) * 2.4, was = h[x];
+      h[x] = prev = clamp(was, prev - cap, prev + cap);
+      if (d > 130 && h[x] === was) break; // the real ground has taken over
+    }
+  }
 }
 
 /** Build the raw height field for a biome. Returns coneX (used by caldera features). */

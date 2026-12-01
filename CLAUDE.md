@@ -145,6 +145,15 @@ tests/
   caves, buried `STONE` (replaces dirt only, so turf and pads are untouched) and winding tunnels
   (`tube()`). `newGame` then scales ground height to 90%. Keep new mapgen draws after the existing
   ones in each function.
+- **Ground near a seat is drivable:** `ease()` caps the slope outward from each pad (0.6 for
+  130px, then loosening until the biome's own ground takes over; it stops at a neighbour's pad).
+  Pits, crags, hoodoos, sea stacks and the canyon butte are `oneWay()`: one sheer face, one ramp a
+  tank can climb. Don't tunnel a pass under a free-standing spire: the grid has no physics for
+  solid ground, so the top is left floating. `tests/unit/mapgen.test.ts` drives every tank on
+  2-4 player maps and expects at least 60px of travel.
+- **Driving:** `MOVES` (3) drives a turn of `MOVE_PX` (48px; `MOVE_SNOW` in snow).
+- **Bridge follows the aim:** `bridgeLine()` runs from the tank's foot along the barrel, up or
+  down, capped at `BRIDGE_TILT` (35°) so it can always be driven. The preview draws the same line.
 - **Danger Rope / Magnablobs need a hit:** they only catch a rival within `p.r + SNARE_REACH` of
   where they land, not the nearest rival anywhere on the map.
 - **Lock-on beams must connect:** a zero-gravity guided beam (Turbo Cannon, Neutron Beam) that
