@@ -22,6 +22,73 @@ export interface TerrainCache {
   backTop: string; backBot: string;
   top: Int16Array;
   wav: Int8Array;
+  /** Animated liquids (see animate()): the clock their colours are drawn at, the cells that hold
+   *  water or lava (first `liqN` entries of `liq`), the box around them, and whether that list
+   *  needs rebuilding because the ground or the liquids have moved. */
+  phase: number;
+  liq: Int32Array;
+  liqN: number;
+  liqBox: [number, number, number, number];
+  liqStale: boolean;
+}
+
+/** sin() from a table: the liquids are recoloured cell by cell, several times a second. */
+const SIN = new Float32Array(256);
+for (let i = 0; i < 256; i++) SIN[i] = Math.sin((i / 256) * 6.283185);
+const wave = (v: number): number => SIN[(v * 40.7437) & 255];
+
+/**
+ * The colour of one water or lava cell at the cache's clock (`C.phase`). Water carries bands of
+ * lighter water that drift through it and a surface that glitters; lava turns over in slow
+ * swirls with brighter veins. Used by shade() and by animate(), so a repaint mid-animation matches.
+ */
+function liquid(C: TerrainCache, g: Uint8Array, cols: number, i: number, c: number, r: number, t: number): number {
+  const up = r > 0 ? g[i - cols] : AIR, ph = C.phase, n = (Math.imul(c, 73856093) ^ Math.imul(r, 19349663)) >>> 0;
+  let R: number, Gc: number, B: number, A = 255;
+  if (t === WATER) {
+    const cW = C.cWater;
+    if (up === AIR) { const v = wave(c * 0.5 + ph * 2.4); R = 198 + v * 12; Gc = 236 + v * 8; B = 255; A = 238; }
+    else {
+      const v = wave(c * 0.21 + r * 0.55 + ph * 1.3) + wave(c * 0.07 - r * 0.3 - ph * 0.8), m = 1 + v * 0.07 + (v > 1.45 ? 0.16 : 0);
+      R = cW[0] * m; Gc = (cW[1] + (n % 11) - 5) * m; B = cW[2] * m; A = 210;
+    }
+  } else {
+    R = 255;
+    if (!SOLID[up] && up !== LAVA) { const v = wave(c * 0.6 + ph * 2.6); Gc = 224 + v * 14; B = 126 + v * 26; }
+    else {
+      const v = wave(c * 0.16 + r * 0.31 - ph * 0.9) + wave(c * 0.05 - r * 0.12 + ph * 0.55), k = (v + 2) * 0.7 + (n % 4) * 0.2;
+      Gc = 88 + k * 22 + (v > 1.5 ? 34 : 0); B = 20 + k * 7;
+    }
+  }
+  R = R < 0 ? 0 : R > 255 ? 255 : R | 0; Gc = Gc < 0 ? 0 : Gc > 255 ? 255 : Gc | 0; B = B < 0 ? 0 : B > 255 ? 255 : B | 0;
+  return ((A << 24) | (B << 16) | (Gc << 8) | R) >>> 0;
+}
+
+/**
+ * Move the liquids on: recolour every water and lava cell for time `T` and repaint the box that
+ * holds them. Cheap enough to call a few times a second (the renderer does, not every frame).
+ */
+export function animate(C: TerrainCache, G: Grid, T: number): void {
+  const g = G.g, cols = G.cols, rows = G.rows, px = C.px;
+  if (C.liqStale) {
+    C.liqStale = false;
+    if (C.liq.length !== g.length) C.liq = new Int32Array(g.length);
+    let n = 0, c0 = cols, c1 = -1, r0 = rows, r1 = -1;
+    for (let r = 0, i = 0; r < rows; r++) for (let c = 0; c < cols; c++, i++) {
+      if (g[i] !== WATER && g[i] !== LAVA) continue;
+      C.liq[n++] = i;
+      if (c < c0) c0 = c; if (c > c1) c1 = c; if (r < r0) r0 = r; if (r > r1) r1 = r;
+    }
+    C.liqN = n; C.liqBox = [c0, r0, c1, r1];
+  }
+  if (!C.liqN) return;
+  C.phase = T;
+  for (let k = 0, liq = C.liq; k < C.liqN; k++) {
+    const i = liq[k], t = g[i];
+    if (t === WATER || t === LAVA) px[i] = liquid(C, g, cols, i, i % cols, (i / cols) | 0, t);
+  }
+  const b = C.liqBox;
+  C.cx.putImageData(C.img, 0, 0, b[0], b[1], b[2] - b[0] + 1, b[3] - b[1] + 1);
 }
 
 export function makeCache(G: Grid): TerrainCache {
@@ -35,6 +102,7 @@ export function makeCache(G: Grid): TerrainCache {
     cTurf: [0, 0, 0], cLine: [0, 0, 0], cRock: [0, 0, 0], cBuilt: [0, 0, 0], cStone: [0, 0, 0], cWater: [0, 0, 0], cIce: [207, 238, 251],
     snowy: false,
     backTop: '#000', backBot: '#000', top: new Int16Array(G.cols), wav: new Int8Array(G.cols),
+    phase: 0, liq: new Int32Array(0), liqN: 0, liqBox: [0, 0, 0, 0], liqStale: true,
   };
 }
 
@@ -64,7 +132,7 @@ export function buildTables(C: TerrainCache, G: Grid, S: Game): void {
 
 export function shade(C: TerrainCache, G: Grid, c0: number, r0: number, c1: number, r1: number): void {
   const g = G.g, px = C.px, cols = G.cols, rows = G.rows, dR = C.dR, dG = C.dG, dB = C.dB, wav = C.wav;
-  const cT = C.cTurf, cL = C.cLine, cK = C.cRock, cU = C.cBuilt, cS = C.cStone, cW = C.cWater, cI = C.cIce, snowy = C.snowy;
+  const cT = C.cTurf, cL = C.cLine, cK = C.cRock, cU = C.cBuilt, cS = C.cStone, cI = C.cIce, snowy = C.snowy;
   c0 = Math.max(0, c0); r0 = Math.max(0, r0); c1 = Math.min(cols - 1, c1); r1 = Math.min(rows - 1, r1);
   if (c1 < c0 || r1 < r0) return;
   for (let r = r0; r <= r1; r++) {
@@ -72,13 +140,10 @@ export function shade(C: TerrainCache, G: Grid, c0: number, r0: number, c1: numb
       const i = r * cols + c, t = g[i];
       if (t === AIR) { px[i] = 0; continue; }
       const up = r > 0 ? g[i - cols] : AIR, n = (Math.imul(c, 73856093) ^ Math.imul(r, 19349663)) >>> 0, nz = (n % 11) - 5;
-      let R: number, Gc: number, B: number, A = 255;
-      if (t === WATER) {
-        if (up === AIR) { R = 200; Gc = 236; B = 255; A = 238; } else { R = cW[0]; Gc = cW[1] + nz; B = cW[2]; A = 210; }
-      } else if (t === LAVA) {
-        const k = n % 4; R = 255;
-        if (!SOLID[up] && up !== LAVA) { Gc = 228; B = 132; } else { Gc = 92 + k * 22; B = 22 + k * 7; }
-      } else if (t === ICE) {
+      if (t === WATER || t === LAVA) { px[i] = liquid(C, g, cols, i, c, r, t); continue; }
+      let R: number, Gc: number, B: number;
+      const A = 255;
+      if (t === ICE) {
         // Frozen water: pale blue, brighter and glossier at the surface than deep down.
         const surf = up === AIR ? 1.14 : 1; R = cI[0] * surf; Gc = cI[1] * surf; B = (cI[2] + nz) * surf;
       } else {
