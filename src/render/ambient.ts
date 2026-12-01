@@ -21,6 +21,7 @@ interface Weed { x: number; y: number; vx: number; vy: number; rot: number; r: n
 interface Shoot { x: number; y: number; vx: number; vy: number; t: number; life: number }
 interface Fish { x: number; y: number; dir: number; t: number }
 interface Spray { x: number; y: number; vx: number; vy: number; t: number; life: number }
+interface Bubble { x: number; y: number; r: number; t: number }
 
 const TAU = 6.2832;
 
@@ -64,6 +65,8 @@ export class Ambient {
   private fish: Fish[] = [];
   private fishIn = 5;
   private spray: Spray[] = [];
+  private bubbles: Bubble[] = [];
+  private bubbleIn = 0.5;
   private satX = -1;
 
   /** Advance the scenery to the engine's clock. Call once a frame, before the two draw passes. */
@@ -131,6 +134,18 @@ export class Ambient {
     }
     { const a = this.fish; let n = 0; for (const q of a) { q.t += dt; if (q.t < 1.1) a[n++] = q; } a.length = n; }
 
+    // Lava bubbles: a dome swells on an open surface, holds, and bursts.
+    if ((this.bubbleIn -= dt) <= 0 && this.bubbles.length < 10) {
+      this.bubbleIn = rnd(0.12, 0.5);
+      for (let k = 0; k < 6; k++) {
+        const c = 2 + ((Math.random() * (G.cols - 4)) | 0);
+        if (this.wtop[c] < 0 || this.wkind[c] !== LAVA || this.wtop[c - 2] !== this.wtop[c] || this.wtop[c + 2] !== this.wtop[c]) continue;
+        this.bubbles.push({ x: c * CELL + 1, y: this.wtop[c] * CELL, r: rnd(2.4, 5.2), t: 0 });
+        break;
+      }
+    }
+    { const a = this.bubbles; let n = 0; for (const q of a) { q.t += dt; if (q.t < 1.5) a[n++] = q; } a.length = n; }
+
     // Spray thrown up where a waterfall lands.
     for (const st of eng.streams) {
       if (st.frozen) continue;
@@ -147,7 +162,7 @@ export class Ambient {
     const S = eng.S, G = eng.G, W = eng.W, biome = S.env.biome, time = S.env.time;
     this.gen = eng.gen; this.last = S.time; this.frame = 0;
     this.wtop = new Int16Array(G.cols).fill(-1); this.wkind = new Uint8Array(G.cols);
-    this.flock = null; this.flockIn = rnd(2, 6); this.shoots = []; this.shootIn = rnd(1, 4); this.fish = []; this.fishIn = rnd(2, 6); this.spray = []; this.satX = rnd(0, W);
+    this.flock = null; this.flockIn = rnd(2, 6); this.shoots = []; this.shootIn = rnd(1, 4); this.fish = []; this.fishIn = rnd(2, 6); this.spray = []; this.bubbles = []; this.satX = rnd(0, W);
     // Fireflies come out at dusk and after dark, wherever something grows.
     const glowy = (time === 'night' || time === 'dusk') && (biome === 'hills' || biome === 'canyon' || biome === 'islands' || biome === 'mesa');
     this.flies = glowy ? Array.from({ length: Math.round((18 * W) / REF) }, () => ({ x: rnd(10, W - 10), h: rnd(8, 46), ph: rnd(0, TAU), sp: rnd(0.7, 1.6), r: rnd(8, 22) })) : [];
@@ -264,6 +279,26 @@ export class Ambient {
     // Light on the water: glints that wander along the surface, foam where it meets the shore,
     // and the sun or moon laid down across it.
     const o = S.sky.orb, ox = (o.x * W) / REF, frozen = S.env.weather === 'snow';
+    // The surface itself moves. The grid draws every pool dead level, so each stretch of open
+    // water or lava gets a low wave laid over its top edge: a strip of the liquid's own colour
+    // that rises and falls a couple of px, with a bright crest. It dies away toward each shore.
+    const cw = C.cWater, sea = `rgb(${Math.min(255, cw[0] * 1.5 + 18) | 0},${Math.min(255, cw[1] * 1.28 + 14) | 0},${Math.min(255, cw[2] * 1.14 + 8) | 0})`;
+    for (let c = 0; c < cols; c++) {
+      if (wtop[c] < 0) continue;
+      const kind = wkind[c];
+      let e = c; while (e + 1 < cols && wtop[e + 1] === wtop[c] && wkind[e + 1] === kind) e++;
+      if (e - c >= 5 && !(frozen && kind === WATER)) {
+        const y = wtop[c] * CELL, lava = kind === LAVA, sp1 = lava ? 0.7 : 1.9, sp2 = lava ? 0.4 : 1.1, amp = lava ? 0.8 : 1;
+        const at = (k: number): number => { const x = k * CELL, edge = Math.min(1, (k - c) / 5, (e - k) / 5); return y + 0.6 - edge * amp * (1.15 + Math.sin(x * 0.075 + t * sp1) * 1.05 + Math.sin(x * 0.027 - t * sp2) * 0.8); };
+        ctx.beginPath(); ctx.moveTo(c * CELL, y + 2.2);
+        for (let k = c; k <= e; k++) ctx.lineTo(k * CELL + 1, at(k));
+        ctx.lineTo((e + 1) * CELL, y + 2.2); ctx.closePath();
+        ctx.fillStyle = lava ? 'rgb(255,146,44)' : sea; ctx.globalAlpha = lava ? 1 : 0.94; ctx.fill();
+        ctx.beginPath(); for (let k = c; k <= e; k++) { if (k === c) ctx.moveTo(k * CELL + 1, at(k)); else ctx.lineTo(k * CELL + 1, at(k)); }
+        ctx.strokeStyle = lava ? 'rgba(255,236,150,.95)' : 'rgba(232,247,255,.9)'; ctx.lineWidth = 1.3; ctx.globalAlpha = 1; ctx.stroke();
+      }
+      c = e;
+    }
     ctx.fillStyle = '#ffffff';
     for (let c = 2; c < cols - 2; c += 3) {
       if (wtop[c] < 0 || wkind[c] !== WATER) continue;
@@ -271,18 +306,6 @@ export class Ambient {
       if (wtop[c - 2] < 0 || wtop[c + 2] < 0) { ctx.globalAlpha = 0.34 + 0.22 * Math.sin(t * 2.1 + c * 0.9); ctx.fillRect(x - 3, y, 7, 1.6); continue; }
       const k = Math.sin(t * 1.7 + c * 0.83) + Math.sin(t * 0.9 - c * 0.31);
       if (!frozen && k > 0.9) { ctx.globalAlpha = (k - 0.9) * 0.5; ctx.fillRect(x + Math.sin(t * 0.8 + c) * 3, y + 0.4, 6, 1.2); }
-    }
-    // A slow swell along any broad stretch of open water (the sea, a lake): a light line that
-    // rides a few px up and down the still surface the grid draws.
-    if (!frozen) {
-      ctx.strokeStyle = 'rgba(222,243,255,.5)'; ctx.lineWidth = 1.2; ctx.beginPath();
-      for (let c = 0; c < cols; c++) {
-        if (wtop[c] < 0 || wkind[c] !== WATER) continue;
-        let e = c; while (e + 1 < cols && wtop[e + 1] === wtop[c] && wkind[e + 1] === WATER) e++;
-        if (e - c >= 24) for (let k = c + 2; k <= e - 2; k += 3) { const x = k * CELL, y = wtop[c] * CELL + 2.2 + Math.sin(x * 0.055 + t * 1.5) * 1.2 + Math.sin(x * 0.021 - t * 0.8) * 0.9; if (k === c + 2) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
-        c = e;
-      }
-      ctx.stroke();
     }
     if (!S.pal.space) {
       ctx.fillStyle = o.c;
@@ -301,6 +324,21 @@ export class Ambient {
       ctx.drawImage(hg, c * CELL - 26, wtop[c] * CELL - 28, 52, 44);
     }
     ctx.globalAlpha = 1;
+
+    for (const q of this.bubbles) {
+      // swell for a second, then a ring and a few flecks where it burst
+      if (q.t < 1) {
+        const k = q.t, r = q.r * (0.25 + 0.75 * k * (2 - k));
+        ctx.fillStyle = 'rgb(255,170,62)'; ctx.beginPath(); ctx.ellipse(q.x, q.y + 1, r * 1.15, r, 0, Math.PI, 0); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,240,170,.95)'; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.ellipse(q.x, q.y + 1, r * 1.15, r, 0, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+      } else {
+        const k = (q.t - 1) / 0.5;
+        ctx.globalAlpha = 1 - k; ctx.strokeStyle = '#ffe9a0'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.ellipse(q.x, q.y + 1, q.r * (1.2 + k * 1.6), q.r * 0.3 * (1 + k), 0, 0, TAU); ctx.stroke();
+        ctx.fillStyle = '#ffd27a';
+        for (let j = -1; j <= 1; j++) ctx.fillRect(q.x + j * q.r * (0.6 + k * 1.5), q.y - q.r * (0.6 + 2.2 * k - 2.6 * k * k) - (j ? 0 : 2), 1.6, 1.6);
+        ctx.globalAlpha = 1;
+      }
+    }
 
     // (after dark the water is drawn dimmer, so it sits in the scene instead of shining out of it)
     const lum = S.env.time === 'night' ? 0.62 : S.env.time === 'dusk' ? 0.85 : 1;
@@ -364,50 +402,76 @@ export class Ambient {
       for (let i = 0; i + 3 < p.length; i += 2) { if (isFall(i)) continue; ctx.moveTo(p[i], p[i + 1] + 1); ctx.lineTo(p[i + 2], p[i + 3] + 1); any = true; }
       if (!any) break;
       if (pass === 0) { ctx.strokeStyle = ice ? 'rgba(206,232,246,.95)' : 'rgba(96,170,232,.92)'; ctx.lineWidth = 3.4 * swell; ctx.stroke(); }
-      else if (!ice) { ctx.strokeStyle = 'rgba(236,247,255,.8)'; ctx.lineWidth = 1.3; ctx.setLineDash([5, 9]); ctx.lineDashOffset = -t * 70; ctx.stroke(); ctx.setLineDash([]); }
+      else if (!ice) { ctx.strokeStyle = 'rgba(236,247,255,.8)'; ctx.lineWidth = 1.3; ctx.setLineDash([5, 9]); ctx.lineDashOffset = -t * 70; ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0; }
     }
     ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
     // The falls.
     for (let i = 0; i + 3 < p.length; i += 2) {
       if (!isFall(i)) continue;
-      const x = p[i], y0 = p[i + 1] - 1, y1 = p[i + 3] + 2, tall = y1 - y0, w = (7 + Math.min(5, tall / 24)) * swell;
+      const x = p[i], y0 = p[i + 1] - 1, y1 = p[i + 3] + 2, tall = y1 - y0, big = Math.min(1, tall / 90);
+      // Which way the water was running when it went over: the cliff is behind it, open water ahead.
+      const out = i >= 2 ? Math.sign(p[i] - p[i - 2]) : 0;
+      // The sheet leaves the lip narrow and smooth and spreads as it falls and breaks up.
+      const w0 = (7 + big * 3) * swell, w1 = w0 * (1.5 + big * 0.35), N = 10;
+      const half = (u: number): number => (w0 + (w1 - w0) * Math.pow(u, 0.75)) / 2;
+      const sway = (u: number, s: number): number => (ice ? 0 : Math.sin(t * 3.6 + u * 8 + s) * 0.9 * u);
+      const edge = (side: number): void => { for (let k = 0; k <= N; k++) { const u = side > 0 ? k / N : 1 - k / N, xx = x + side * -half(u) + sway(u, side * 1.7), yy = y0 + tall * u; if (side > 0 && k === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy); } };
       const g = ctx.createLinearGradient(0, y0, 0, y1);
       if (ice) { g.addColorStop(0, 'rgba(232,246,255,.96)'); g.addColorStop(1, 'rgba(176,214,236,.92)'); }
-      else { g.addColorStop(0, 'rgba(226,243,255,.95)'); g.addColorStop(0.25, 'rgba(150,206,246,.86)'); g.addColorStop(1, 'rgba(206,234,252,.9)'); }
-      ctx.fillStyle = g;
-      // the curtain widens a little as it comes down, and wavers
-      ctx.beginPath(); ctx.moveTo(x - w * 0.42, y0);
-      for (let k = 1; k <= 6; k++) { const yy = y0 + (tall * k) / 6; ctx.lineTo(x - w * (0.42 + 0.14 * (k / 6)) + (ice ? 0 : Math.sin(t * 5 + k * 1.3) * 0.7), yy); }
-      for (let k = 6; k >= 0; k--) { const yy = y0 + (tall * k) / 6; ctx.lineTo(x + w * (0.42 + 0.14 * (k / 6)) + (ice ? 0 : Math.sin(t * 4.3 + k * 1.7) * 0.7), yy); }
-      ctx.closePath(); ctx.fill();
+      else { g.addColorStop(0, 'rgba(214,238,255,.96)'); g.addColorStop(0.16, 'rgba(104,172,234,.93)'); g.addColorStop(0.7, 'rgba(132,196,244,.9)'); g.addColorStop(1, 'rgba(232,246,255,.96)'); }
+      ctx.fillStyle = g; ctx.beginPath(); edge(1); edge(-1); ctx.closePath(); ctx.fill();
       if (ice) {
-        // frozen: icicles hang off the lip
+        // frozen: ribs down the column, icicles off the lip
+        ctx.strokeStyle = 'rgba(250,253,255,.7)'; ctx.lineWidth = 1;
+        for (let s = -1; s <= 1; s++) { ctx.beginPath(); ctx.moveTo(x + s * w0 * 0.3, y0); ctx.lineTo(x + s * w1 * 0.3, y1); ctx.stroke(); }
         ctx.fillStyle = 'rgba(238,249,255,.95)';
         for (let k = -2; k <= 2; k++) { const ix = x + k * 3.2, len = 9 + ((k * 37 + 60) % 9); ctx.beginPath(); ctx.moveTo(ix - 1.6, y0); ctx.lineTo(ix + 1.6, y0); ctx.lineTo(ix, y0 + len); ctx.closePath(); ctx.fill(); }
         continue;
       }
-      // streaks of white water racing down it
-      ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1.1;
-      for (let k = 0; k < 3; k++) {
-        const sx = x + (k - 1) * w * 0.27;
-        ctx.setLineDash([7 + k * 3, 11 + k * 4]); ctx.lineDashOffset = -(t * (190 + k * 40)) + k * 13;
-        ctx.beginPath(); ctx.moveTo(sx, y0); ctx.lineTo(sx + (k - 1) * w * 0.1, y1); ctx.stroke();
+      // Strands inside the sheet: deeper blue where it is thick, white where it is breaking.
+      ctx.lineWidth = 1.1;
+      for (let s = 0; s < 5; s++) {
+        const f = (s / 4 - 0.5) * 1.5;
+        ctx.strokeStyle = s % 2 ? 'rgba(62,132,210,.42)' : 'rgba(244,251,255,.6)';
+        ctx.beginPath();
+        for (let k = 0; k <= N; k++) { const u = k / N, xx = x + f * half(u) + Math.sin(t * 2.6 + u * 6 + s * 2.1) * 0.7 * (0.3 + u), yy = y0 + tall * u; if (k) ctx.lineTo(xx, yy); else ctx.moveTo(xx, yy); }
+        ctx.stroke();
       }
-      ctx.setLineDash([]);
-      // foam at the lip, mist at the foot
-      ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.ellipse(x, y0 + 1, w * 0.62, 2, 0, 0, TAU); ctx.fill();
-      const big = Math.min(1, tall / 90);
-      for (let k = 0; k < 3; k++) {
-        const r = (12 + big * 16) * (0.8 + 0.25 * Math.sin(t * 1.6 + k * 2.1));
-        ctx.globalAlpha = (0.3 + 0.1 * Math.sin(t * 2.3 + k)) * lum * lum;
-        ctx.drawImage(sp.puff, x + (k - 1) * (7 + big * 6) - r * 1.3, y1 - r * 0.95 - 2, r * 2.6, r * 1.7);
+      // White water coming down: flecks that start slow at the lip and are long and fast by the foot.
+      const n = Math.round(Math.min(26, 8 + tall / 5) * swell), rate = 1.25 * Math.sqrt(70 / Math.max(36, tall));
+      ctx.fillStyle = '#ffffff';
+      for (let j = 0; j < n; j++) {
+        const u = (j * 0.371 + t * rate * (0.82 + (j % 4) * 0.09)) % 1, d = Math.pow(u, 1.7), fx = ((j * 0.618) % 1) * 2 - 1;
+        ctx.globalAlpha = lum * Math.min(1, u * 7) * (0.5 + 0.45 * ((j * 0.27) % 1));
+        ctx.fillRect(x + fx * half(d) * 0.82 + sway(d, j) - 0.5, y0 + tall * d, 1 + (j % 3) * 0.25, Math.min(3 + 9 * u, y1 - (y0 + tall * d)));
       }
       ctx.globalAlpha = lum;
-      // a rainbow in the mist when the sun is up and the sky is clear
+      // The lip: the stream rounds over the edge in a smooth bright lobe, with foam riding it.
+      ctx.fillStyle = 'rgba(206,234,255,.96)'; ctx.beginPath(); ctx.ellipse(x, y0 + 1.4, w0 * 0.62, 2.6, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.95)';
+      for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(x + (k - 1) * w0 * 0.3 + Math.sin(t * 5 + k * 2.2) * 0.8, y0 + 0.6 + Math.cos(t * 6 + k) * 0.5, 1.3 + (k === 1 ? 0.5 : 0), 0, TAU); ctx.fill(); }
+      // The foot. Under the surface, a pale plume where the water drives down...
+      for (let k = 0; k < 4; k++) { ctx.globalAlpha = lum * (0.3 - k * 0.06); ctx.fillStyle = '#dff1ff'; ctx.beginPath(); ctx.ellipse(x + Math.sin(t * 3.3 + k * 1.9) * 1.6, y1 + 3 + k * 3.4, w1 * (0.58 - k * 0.09), 2.4, 0, 0, TAU); ctx.fill(); }
+      // ...on it, churning foam that spreads out and thins...
+      // (it goes out over the pool, not back up the rock)
+      ctx.fillStyle = '#ffffff';
+      for (let k = 0; k < 11; k++) {
+        const ph = (t * 0.8 + ((k * 0.61) % 1)) % 1, side = out ? (k % 4 === 0 ? -out : out) : k % 2 ? 1 : -1, reach = side === -out ? 3 : w1 * 0.8 + 7 + big * 10;
+        const cx = x + side * (ph * ph * reach) + Math.sin(t * 7 + k * 1.9) * 1.2, cy = y1 - 0.4 + Math.cos(t * 9 + k * 2.3) * 0.8 - (1 - ph) * ((k * 0.37) % 1) * 2.4;
+        ctx.globalAlpha = lum * (1 - ph) * (1 - ph) * 0.95; ctx.beginPath(); ctx.arc(cx, cy, (1.5 + ((k * 0.43) % 1) * 1.9 + big) * (1 - ph * 0.5), 0, TAU); ctx.fill();
+      }
+      // ...and over it, mist that boils up and drifts off to both sides.
+      for (let k = 0; k < 7; k++) {
+        const ph = (t * 0.3 + k / 7) % 1, side = out && k % 3 ? out : k % 2 ? 1 : -1, r = (7 + big * 11) * (0.55 + ph * 1.05);
+        ctx.globalAlpha = (1 - ph) * Math.min(1, ph * 5) * 0.5 * lum * lum;
+        ctx.drawImage(sp.puff, x + side * (2 + ph * (12 + big * 20)) - r * 1.3, y1 - 3 - ph * (9 + big * 22) - r * 0.85, r * 2.6, r * 1.7);
+      }
+      ctx.globalAlpha = lum;
+      // A rainbow in the mist when the sun is up and the sky is clear.
       if (clear && (time === 'noon' || time === 'dawn') && tall >= 44) {
-        const cols = ['255,80,80', '255,170,70', '255,236,110', '120,220,130', '110,170,255', '170,120,240'];
-        ctx.lineWidth = 1.5;
-        cols.forEach((c, k) => { ctx.strokeStyle = `rgba(${c},${0.2 + 0.05 * Math.sin(t * 0.7)})`; ctx.beginPath(); ctx.arc(x, y1 + 6, 22 + big * 12 - k * 1.5, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke(); });
+        const bands = ['255,80,80', '255,170,70', '255,236,110', '120,220,130', '110,170,255', '170,120,240'];
+        ctx.lineWidth = 1.7;
+        bands.forEach((c, k) => { ctx.strokeStyle = `rgba(${c},${0.2 + 0.05 * Math.sin(t * 0.7)})`; ctx.beginPath(); ctx.arc(x, y1 + 6, 24 + big * 14 - k * 1.7, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke(); });
       }
     }
     if (ice) { ctx.globalAlpha = 1; return; }

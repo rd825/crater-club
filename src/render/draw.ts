@@ -6,7 +6,7 @@ import { clamp, aimText } from '../engine/math.ts';
 import { mix } from '../engine/color.ts';
 import { WEATHER } from '../data/weather.ts';
 import { WEAPONS } from '../data/weapons.ts';
-import { makeCache, buildTables, shade, retop, type TerrainCache } from './terrain.ts';
+import { makeCache, buildTables, shade, retop, animate, type TerrainCache } from './terrain.ts';
 import { getSprites, STARS, RIDGE } from './sprites.ts';
 import { weaponChip, iconFlight, preloadWeaponArt, ballShade } from './weapon-art.ts';
 import { Ambient } from './ambient.ts';
@@ -18,6 +18,7 @@ export class Renderer {
   private cache: TerrainCache | null = null;
   /** The living scenery (streams, wildlife, sky effects): see ambient.ts. */
   private ambient = new Ambient();
+  private frame = 0;
   /** World-px size of the block of name-plates the HUD lays over the top-left of the field. */
   plates = { w: 0, h: 0 };
 
@@ -107,7 +108,9 @@ export class Renderer {
     const C = this.ensureCache(eng);
     const sp = getSprites();
     const sc = cv.width / W, sky = S.sky, pal = S.pal, wx = WEATHER[S.env.weather], T = S.time, z = reduced ? 1 : S.z;
-    if (G.dirty) { const d = G.dirty; G.dirty = null; retop(C, G, d[0] - 1, d[2] + 1); shade(C, G, d[0] - 3, d[1] - 3, d[2] + 3, d[3] + 3); }
+    if (G.dirty) { const d = G.dirty; G.dirty = null; retop(C, G, d[0] - 1, d[2] + 1); shade(C, G, d[0] - 3, d[1] - 3, d[2] + 3, d[3] + 3); C.liqStale = true; }
+    // Water and lava are alive: their cells are recoloured a few times a second (not every frame).
+    if (!reduced && this.frame++ % 4 === 0) animate(C, G, T);
     this.ambient.step(eng, C);
     ctx.setTransform(sc * z, 0, 0, sc * z, sc * S.zx * (1 - z), sc * S.zy * (1 - z));
     let g = ctx.createLinearGradient(0, 0, 0, H);
