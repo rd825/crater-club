@@ -33,7 +33,7 @@ export function Help(): React.JSX.Element {
           </li>
           <li>
             <h3><img src={iconSrc('dig')} alt="" width={20} height={20} />Shape the ground</h3>
-            <p>Dig a tunnel, raise a Mound, build Walls or lay a Bridge along your aim: one use of each per match (<K>A</K><K>D</K> to choose, <K>Enter</K> to build). <K>Z</K><K>X</K> drive, three moves a turn. A buried tank must Dig out before it can do anything else.</p>
+            <p>Dig a tunnel, raise a Mound, build Walls or lay a Bridge along your aim: one use of each for every three rounds (7 rounds is 2 each) (<K>A</K><K>D</K> to choose, <K>Enter</K> to build). <K>Z</K><K>X</K> drive, three moves a turn. A buried tank must Dig out before it can do anything else.</p>
           </li>
           <li>
             <h3><img src={iconSrc('sauce')} alt="" width={20} height={20} />Mind the field</h3>

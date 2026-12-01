@@ -107,7 +107,7 @@ export interface Tank {
   spin?: number;
   pending: string | null;
   recoil: number;
-  /** Which ground-shaping tools this tank has already spent this match (each tool is once per match). */
+  /** Every shaping-tool use this tank has made this match, one entry per use (see Engine.shapeUses()). */
   usedShapes: string[];
   fallT: number;
 }

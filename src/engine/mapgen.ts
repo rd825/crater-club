@@ -1,7 +1,7 @@
 // Map generation. Verbatim port of src/b_world.js:244-321.
 // Height fields per biome, pad flattening under tanks, rasterizing to cells, and water/lava/cave features.
 
-import { AIR, DIRT, WATER, LAVA, ROCK, TURF, STONE, CELL, REF } from './constants.ts';
+import { AIR, DIRT, WATER, LAVA, ROCK, TURF, STONE, SOLID, CELL, REF } from './constants.ts';
 import { clamp } from './math.ts';
 import { blob, onlyDirt } from './grid.ts';
 import type { Grid, Tank, LiquidSource } from './types.ts';
@@ -307,6 +307,82 @@ export function features(G: Grid, rng: Rng, biome: string, h: Float32Array, tank
       made++;
     }
   };
+  // --- Places to go, for tanks: caves to drive into and stone bridges to drive over. Both keep
+  // 70px clear of every seat. ---
+  const HIGH = 26, cells = G.g, cols = G.cols, rows = G.rows;
+  const surface = (c: number): number => { let r = 0; while (r < rows && cells[r * cols + c] === AIR) r++; return r; };
+  const dry = (c: number, fr: number): boolean => {
+    for (let r = Math.max(0, fr - HIGH / CELL - 5); r <= Math.min(rows - 1, fr + 5); r++) { const v = cells[r * cols + c]; if (v === WATER || v === LAVA) return false; }
+    return true;
+  };
+  // Clear one column of a passage whose floor is row `fr`: under a roof, or (open) from the surface down.
+  const bore = (c: number, fr: number, open: boolean): void => {
+    const top = surface(c);
+    if (top >= fr) return; // the ground is already below the floor here
+    for (let r = open ? top : Math.max(top, fr - HIGH / CELL); r < fr; r++) if (cells[r * cols + c] !== ROCK) cells[r * cols + c] = AIR;
+    for (let r = fr; r < fr + 3 && r < rows - 5; r++) if (SOLID[cells[r * cols + c]]) cells[r * cols + c] = TURF; // never paint a floor over a void
+    if (open) for (let px = c * CELL; px < (c + 1) * CELL && px < W; px++) h[px] = fr * CELL;
+  };
+  // A natural stone bridge: a turfed slab laid rim to rim over a pit, crater or gulch 44-120px
+  // wide and at least 30px deep. Drive over it, or shelter under it. (Not a tunnel through a
+  // hill: in this side view that leaves the hilltop hanging in the air.)
+  const span = (count: number): void => {
+    const gaps: [number, number][] = [];
+    for (let x0 = 50; x0 < W - 170; x0 += 6) for (let w = 44; w <= 120; w += 8) {
+      const x1 = x0 + w;
+      if (Math.abs(h[x1] - h[x0]) > w * 0.2 || !clear((x0 + x1) / 2, w / 2 + 70)) continue;
+      let dip = 0, low = true;
+      for (let x = x0 + 4; x < x1 - 3; x++) { const d = h[x] - (h[x0] + ((h[x1] - h[x0]) * (x - x0)) / w); if (d < 6) low = false; dip = Math.max(dip, d); }
+      if (low && dip >= 30) { gaps.push([x0, x1]); break; }
+    }
+    const laid: number[] = [];
+    for (let k = 0; k < 12 && laid.length < count && gaps.length; k++) {
+      const [x0, x1] = gaps[Math.min(gaps.length - 1, (rng.rand(0, 1) * gaps.length) | 0)];
+      if (laid.some((d) => Math.abs(d - x0) < 160)) continue;
+      const y0 = h[x0], y1 = h[x1];
+      for (let c = Math.ceil(x0 / CELL); c * CELL <= x1; c++) {
+        const top = Math.round((y0 + ((y1 - y0) * (c * CELL - x0)) / (x1 - x0)) / CELL);
+        // (the three columns at each end run down to the rim as an abutment, so the slab is joined to it)
+        const end = c - Math.ceil(x0 / CELL) < 3 || (c + 3) * CELL > x1;
+        for (let r = top; r < rows - 5 && (r < top + 5 || (end && r < top + 24)); r++) { if (cells[r * cols + c] === AIR) cells[r * cols + c] = r < top + 3 ? TURF : STONE; else if (r >= top + 5) break; }
+        for (let px = c * CELL; px < (c + 1) * CELL && px < W; px++) if (h[px] > top * CELL) h[px] = top * CELL;
+      }
+      laid.push(x0);
+    }
+  };
+  // A cave at the foot of a cliff or hillside: a level gallery driven 60-120px in, open at one end.
+  // Shelter you can drive into; the roof is the cliff itself.
+  const cave = (count: number): void => {
+    const feet: [number, number][] = [];
+    for (let x = 60; x < W - 60; x += 4) for (const dir of [-1, 1]) {
+      // the foot of a cliff, or of a hillside that climbs 40px within 80 (which gets a cutting first)
+      if ((h[x + dir * 14] < h[x] - 34 || h[x + dir * 80] < h[x] - 40) && Math.abs(h[x - dir * 14] - h[x]) < 10 && clear(x, 70) && clear(x + dir * 80, 70)) feet.push([x, dir]);
+    }
+    const dug: number[] = [];
+    for (let k = 0; k < 12 && dug.length < count && feet.length; k++) {
+      const [x, dir] = feet[Math.min(feet.length - 1, (rng.rand(0, 1) * feet.length) | 0)], fr = Math.round(h[x] / CELL), deep = rng.rand(60, 120);
+      if (dug.some((d) => Math.abs(d - x) < 140) || h[x] > H - 30 || (sea && h[x] > sea - 8)) continue;
+      // Plan it first: an open cutting (up to 90px) until 10px of rock stands overhead, then the
+      // gallery. Nothing is dug unless at least 30px of it ends up under cover.
+      const plan: [number, boolean][] = [];
+      // It must end in solid rock: a gallery that comes out the far side of a crag is a tunnel, and
+      // in this side view a tunnel leaves the rock above it hanging in the air.
+      let roofed = 0, sound = true;
+      for (let s = 0; roofed * CELL <= deep + 16; s += CELL) {
+        const xx = x + dir * s, c = (xx / CELL) | 0, over = fr - HIGH / CELL - surface(c);
+        // ...and through untouched rock: breaking into another cave or a pocket would join them into a tunnel
+        // (so no void anywhere from 10px above the gallery, or from the surface of a cutting, to 10px under the floor)
+        let fresh = true;
+        for (let r = Math.max(surface(c), fr - HIGH / CELL - 5); r < Math.min(rows, fr + 5); r++) if (cells[r * cols + c] === AIR) fresh = false;
+        if (xx < 20 || xx > W - 20 || !dry(c, fr) || !fresh || (over < 5 && (roofed > 0 || s > 90))) { sound = false; break; }
+        if (roofed * CELL <= deep) plan.push([c, over < 5]); // the last 16px are only checked, not dug
+        if (over >= 5) roofed++;
+      }
+      if (!sound || roofed < 15) continue;
+      for (const [c, open] of plan) bore(c, fr, open);
+      dug.push(x);
+    }
+  };
   const lowest = (): number => lowestClear(h, W, tanks);
   if (biome === 'hills') {
     const x = lowest();
@@ -314,29 +390,34 @@ export function features(G: Grid, rng: Rng, biome: string, h: Float32Array, tank
     pocket(WATER, 2, 40, 80, 12, 20, 60, 120);
     pocket(AIR, 1, 40, 70, 12, 18, 50, 100);
     stone(4, 14, 30, 10, 20, 20, 100); // boulders
-    tube(AIR, 1, 90, 150, 60, 100, 6, 9);
+    span(1);
+    cave(1);
   } else if (biome === 'mesa') {
     pocket(AIR, 3, 40, 90, 12, 22, 46, 120);
     pocket(WATER, 1, 40, 60, 10, 16, 70, 120);
     stone(4, 70, 150, 3, 6, 14, 90); // caprock strata
-    tube(AIR, 1, 120, 200, 50, 90, 7, 10);
+    span(1);
+    cave(3);
   } else if (biome === 'peaks') {
     const x = lowest();
     flood(h[x] - 28, x - 190, x + 190, WATER);
     pocket(AIR, 1, 40, 70, 12, 18, 60, 120);
     stone(4, 18, 34, 30, 60, 40, 90); // granite cores
-    tube(AIR, 1, 80, 130, 60, 100, 6, 8);
+    span(1);
+    cave(2);
   } else if (biome === 'islands') {
     flood(sea, 0, W - 1, WATER);
     stone(4, 30, 60, 5, 9, 12, 44); // reef rock
     pocket(AIR, 2, 30, 50, 9, 13, 40, 80); // sea caves
+    cave(1);
   } else if (biome === 'canyon') {
     const x = lowest();
     flood(h[x] - 18, x - W * 0.2, x + W * 0.2, WATER);
     pocket(LAVA, 1, 60, 100, 12, 18, 150, 200);
     pocket(AIR, 1, 40, 70, 12, 18, 50, 90);
     stone(5, 90, 170, 3, 5, 18, 150); // banded strata
-    tube(AIR, 1, 100, 160, 60, 100, 6, 9);
+    span(1);
+    cave(3); // cliff dwellings in the canyon walls
   } else if (biome === 'caldera') {
     let rim = H;
     for (let x = Math.max(0, coneX - 90) | 0; x < Math.min(W, coneX + 90); x++) if (h[x] < rim) rim = h[x];
@@ -345,10 +426,40 @@ export function features(G: Grid, rng: Rng, biome: string, h: Float32Array, tank
     pocket(LAVA, 1, 40, 70, 10, 14, 80, 130);
     stone(5, 5, 9, 40, 80, 30, 90); // obsidian dikes
     tube(LAVA, 2, 120, 220, 90, 130, 5, 7); // lava tubes
+    span(1);
+    cave(1);
   } else if (biome === 'moon') {
     pocket(AIR, 4, 50, 110, 10, 18, 44, 120);
     stone(5, 10, 22, 8, 16, 16, 100); // meteorites
-    tube(AIR, 2, 180, 320, 46, 90, 7, 10); // lava tubes
+    span(2); // over craters and rilles
+    cave(2);
+  }
+}
+
+/**
+ * Solid ground has no physics, so anything a cave, pocket or bridge has cut off from the rest
+ * would hang in the air for the whole match. Remove every solid cell that is not joined (4-way,
+ * through ground or standing liquid) to the bedrock floor, then re-turf any column whose top went
+ * with it and lower `h` to match. Deterministic (no rng). Run after `features`.
+ */
+export function dropFloaters(G: Grid, h: Float32Array): void {
+  const g = G.g, cols = G.cols, rows = G.rows, seen = new Uint8Array(g.length), stack: number[] = [];
+  for (let c = 0; c < cols; c++) { const i = (rows - 1) * cols + c; seen[i] = 1; stack.push(i); }
+  while (stack.length) {
+    const i = stack.pop()!, c = i % cols;
+    if (i >= cols && !seen[i - cols] && g[i - cols] !== AIR) { seen[i - cols] = 1; stack.push(i - cols); }
+    if (i + cols < g.length && !seen[i + cols] && g[i + cols] !== AIR) { seen[i + cols] = 1; stack.push(i + cols); }
+    if (c > 0 && !seen[i - 1] && g[i - 1] !== AIR) { seen[i - 1] = 1; stack.push(i - 1); }
+    if (c < cols - 1 && !seen[i + 1] && g[i + 1] !== AIR) { seen[i + 1] = 1; stack.push(i + 1); }
+  }
+  for (let c = 0; c < cols; c++) {
+    let cut = false;
+    for (let r = 0; r < rows; r++) { const i = r * cols + c; if (!seen[i] && SOLID[g[i]]) { g[i] = AIR; cut = true; } }
+    if (!cut) continue;
+    let top = 0;
+    while (top < rows && !SOLID[g[top * cols + c]]) top++;
+    for (let r = top; r < top + 3 && r < rows - 5; r++) if (g[r * cols + c] === DIRT) g[r * cols + c] = TURF;
+    for (let x = c * CELL; x < (c + 1) * CELL && x < h.length; x++) if (h[x] < top * CELL) h[x] = top * CELL;
   }
 }
 
