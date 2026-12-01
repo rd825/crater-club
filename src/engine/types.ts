@@ -296,6 +296,28 @@ export interface LiquidSource {
   target: number; // liquid-cell count to maintain within `box`
   box: [number, number, number, number]; // cell-space region measured + capped
   vent?: boolean; // volcano vent: throws embers and erupts a touch harder
+  /** The most of its liquid the whole map may hold before the spring rests (a diverted stream never
+   *  fills its old pool, so without this it would run forever). Absent in older saves. */
+  cap?: number;
+}
+
+/**
+ * Running water: the path a spring's water takes down to where it ends up, traced live from the
+ * grid (see flow.ts). Derived state: rebuilt as the ground changes, never saved.
+ */
+export interface Stream {
+  /** x,y pairs (world px) from the spring down. A vertical stretch is a waterfall. */
+  pts: number[];
+  t: number;
+  /** Where it ends: the surface of the pool it joins, or the dry spot where it soaks in. */
+  ex: number;
+  ey: number;
+  /** It ends in standing liquid. */
+  pool: boolean;
+  /** Snow has frozen it: it stands as ice, feeds nothing and wets nobody. */
+  frozen?: boolean;
+  /** The x of the spring it rises from (ties it back to its LiquidSource). */
+  sx?: number;
 }
 
 export type Phase = 'draft' | 'aim' | 'flight' | 'over';

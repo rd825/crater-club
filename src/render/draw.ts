@@ -9,12 +9,15 @@ import { WEAPONS } from '../data/weapons.ts';
 import { makeCache, buildTables, shade, retop, type TerrainCache } from './terrain.ts';
 import { getSprites, STARS, RIDGE } from './sprites.ts';
 import { weaponChip, iconFlight, preloadWeaponArt, ballShade } from './weapon-art.ts';
+import { Ambient } from './ambient.ts';
 import type { Engine } from '../engine/engine.ts';
 import type { Tank } from '../engine/types.ts';
 
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private cache: TerrainCache | null = null;
+  /** The living scenery (streams, wildlife, sky effects): see ambient.ts. */
+  private ambient = new Ambient();
   /** World-px size of the block of name-plates the HUD lays over the top-left of the field. */
   plates = { w: 0, h: 0 };
 
@@ -105,6 +108,7 @@ export class Renderer {
     const sp = getSprites();
     const sc = cv.width / W, sky = S.sky, pal = S.pal, wx = WEATHER[S.env.weather], T = S.time, z = reduced ? 1 : S.z;
     if (G.dirty) { const d = G.dirty; G.dirty = null; retop(C, G, d[0] - 1, d[2] + 1); shade(C, G, d[0] - 3, d[1] - 3, d[2] + 3, d[3] + 3); }
+    this.ambient.step(eng, C);
     ctx.setTransform(sc * z, 0, 0, sc * z, sc * S.zx * (1 - z), sc * S.zy * (1 - z));
     let g = ctx.createLinearGradient(0, 0, 0, H);
     g.addColorStop(0, sky.sky[0]); g.addColorStop(0.42, sky.sky[1]); g.addColorStop(0.72, sky.sky[2]); g.addColorStop(1, sky.sky[3]);
@@ -128,6 +132,7 @@ export class Renderer {
       ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.beginPath(); ctx.ellipse(o.x + 6, o.y - 26, 30, 6, 0.2, 0, 6.2832); ctx.ellipse(o.x - 18, o.y + 22, 24, 5, -0.2, 0, 6.2832); ctx.fill();
       ctx.fillStyle = 'rgba(0,0,10,.45)'; ctx.beginPath(); ctx.arc(o.x + 30, o.y + 10, o.r * 1.05, 0, 6.2832); ctx.fill(); ctx.restore();
     }
+    this.ambient.sky(ctx, eng);
     if (sky.cloud) {
       ctx.globalAlpha = Math.min(1, sky.cloud + (wx.over ? 0.25 : 0));
       for (const c of eng.CLOUDS) for (const q of c.parts) ctx.drawImage(sp.puff, c.x + q.dx - q.w / 2, c.y + q.dy - q.h / 2, q.w, q.h);
@@ -140,6 +145,7 @@ export class Renderer {
       for (let x = 0; x <= W + 8; x += 8) { let y = rd.y; for (const [am, f, ph] of rd.a) y += am * Math.sin(x * f + ph); ctx.lineTo(x, y); }
       ctx.lineTo(W + 8, H); ctx.closePath(); ctx.fill();
     });
+    this.ambient.back(ctx, eng, sp);
     if (wx.over) { ctx.fillStyle = 'rgba(48,53,70,' + wx.over + ')'; ctx.fillRect(0, 0, W, H); }
     if (S.precip === 'rain') {
       ctx.strokeStyle = 'rgba(205,225,255,.5)'; ctx.lineWidth = 1.2; ctx.beginPath();
@@ -178,8 +184,11 @@ export class Renderer {
       lg.addColorStop(0, `rgba(255,214,150,${a})`); lg.addColorStop(0.45, `rgba(255,150,70,${a * 0.42})`); lg.addColorStop(1, 'rgba(255,120,40,0)');
       ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = lg; ctx.fillRect(b.x - lr, b.y - lr, lr * 2, lr * 2); ctx.globalCompositeOperation = 'source-over';
     }
+    this.ambient.front(ctx, eng, C, sp);
     ctx.fillStyle = ctx.strokeStyle = pal.pc; ctx.lineCap = 'round';
-    for (const p of S.props) { ctx.save(); ctx.translate(p.x, p.y0 + 1); this.drawProp(pal.prop, p.s, p.f); ctx.restore(); }
+    // Trees, pines and palms lean with the wind and stir a little on their own.
+    const sway = !reduced && (pal.prop === 'tree' || pal.prop === 'pine' || pal.prop === 'palm');
+    for (const p of S.props) { ctx.save(); ctx.translate(p.x, p.y0 + 1); if (sway) ctx.rotate(Math.sin(T * 1.4 + p.x * 0.05) * 0.028 + S.wind * 0.0022); this.drawProp(pal.prop, p.s, p.f); ctx.restore(); }
     ctx.lineCap = 'butt';
     for (const b of S.bombs) {
       ctx.fillStyle = '#1b1428'; ctx.strokeStyle = eng.colorOf(b.owner); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(b.x, b.y, 7, 0, 6.2832); ctx.fill(); ctx.stroke();
