@@ -114,7 +114,8 @@ export function Console(): React.JSX.Element | null {
   if (!S) return null;
   const t = g.engine.cur();
   const tracer = S.tracerRound && S.phase !== 'draft';
-  const canShape = mine && !tracer;
+  const jam = !!t.jammed && t.jammed > 0;
+  const canShape = mine && !tracer && !jam;
   const bur = g.engine.isBuried(t);
   const selId = t.weapons[t.sel];
   const hand = t.weapons.length;
@@ -122,13 +123,14 @@ export function Console(): React.JSX.Element | null {
   const groundNote = pending ? `Tap ${SHAPES[pending as keyof typeof SHAPES].name} again to build`
     : S.sandbox ? 'Shape the ground'
     : tracer ? 'Shaping opens after the tracer round'
+    : jam ? 'Wrecked: no driving or shaping this turn'
     : bur ? 'Buried: Dig gets you out'
     : t.usedShapes.length >= 4 ? 'All four tools used'
     : 'Shape the ground, once each';
   const loaded = tracer ? TRACER.name : selId ? chipName(S.lastId, selId) : 'No weapons left';
   const loadedDesc = tracer ? TRACER.desc : selId ? WEAPONS[selId].desc : '';
   const canPick = mine && !tracer && hand > 0;
-  const noDrive = !mine || (t.fuel <= 0 && !S.sandbox) || bur;
+  const noDrive = !mine || (t.fuel <= 0 && !S.sandbox) || bur || jam || (!!t.rooted && t.rooted > 0);
   // With height to spare, the whole hand sits on the rail as a row of chips. It stays put for
   // every turn of the match (disabled when it isn't yours) so the field never changes size mid-game.
   const handRow = g.store.roomy && !S.sandbox && S.phase !== 'over' && S.per <= 12;

@@ -398,7 +398,7 @@ export class Engine {
     if (S.logOpen) { S.log[S.log.length - 1].dmg = S.stats[S.turn].cur; S.logOpen = false; }
     for (const st of S.stats) if (st.cur > 0) { st.hits = Math.min(st.shots, st.hits + 1); st.best = Math.max(st.best, st.cur); st.cur = 0; }
     const n = S.tanks.length, prev = S.turn;
-    { const pk = S.tanks[prev]; if (pk.rooted && pk.rooted > 0) pk.rooted--; } // glue wears off after the rooted tank's turn
+    { const pk = S.tanks[prev]; if (pk.rooted && pk.rooted > 0) pk.rooted--; if (pk.jammed && pk.jammed > 0) pk.jammed--; } // glue and a Wrecker jam wear off after the tank's own turn
     if (S.sandbox) {
       S.goos = S.goos.filter((g) => --g.turns > 0);
       for (let i = 1; i <= n; i++) { const k = (prev + i) % n; if (!S.tanks[k].isAI) { S.turn = k; break; } }
@@ -494,7 +494,7 @@ export class Engine {
       v: 5, seed: S.cfg.seed, cfg: S.cfg, env: S.env, tracer: S.tracerRound, marks: S.marks, grid: grid.encodeGrid(this.G),
       scores: S.scores.slice(), turn: S.turn, round: S.round, shots: S.shots.slice(), wind: S.wind, props: S.props, bombs: S.bombs, goos: S.goos, lastId: S.lastId,
       stats: S.stats.map((s) => ({ ...s })), sources: S.sources, log: S.log.slice(),
-      tanks: S.tanks.map((t) => ({ x: t.x, y: t.y, angle: t.angle, power: t.power, weapons: t.weapons.slice(), sel: t.sel, fuel: t.fuel, hp: t.hp, dead: t.dead, shield: t.shield, hiccup: t.hiccup, rooted: t.rooted || 0, burning: t.burning || 0, usedShapes: t.usedShapes.slice() })),
+      tanks: S.tanks.map((t) => ({ x: t.x, y: t.y, angle: t.angle, power: t.power, weapons: t.weapons.slice(), sel: t.sel, fuel: t.fuel, hp: t.hp, dead: t.dead, shield: t.shield, hiccup: t.hiccup, rooted: t.rooted || 0, jammed: t.jammed || 0, burning: t.burning || 0, usedShapes: t.usedShapes.slice() })),
     };
   }
 
@@ -586,7 +586,7 @@ export class Engine {
   doShape(t: Tank, tool: string): boolean {
     const S = this.S;
     // Each shaping tool is usable once per match (unlimited in the playground).
-    if ((!S.sandbox && t.usedShapes.includes(tool)) || S.phase !== 'aim' || S.tracerRound || t.moveLeft > 0) return false;
+    if ((!S.sandbox && t.usedShapes.includes(tool)) || S.phase !== 'aim' || S.tracerRound || t.moveLeft > 0 || (!!t.jammed && t.jammed > 0)) return false;
     // A buried tank can only Dig (to free itself) — no Mound/Wall/Bridge while entombed.
     if (tool !== 'dig' && this.isBuried(t)) return false;
     if (tool === 'dig') {
@@ -1209,7 +1209,7 @@ export class Engine {
           else if (p.sh === 'push') { kk.moveDir = kk.x >= me.x ? 1 : -1; kk.moveLeft = this.rand(70, 120); }
           else if (p.sh === 'rope') { kk.moveDir = Math.sign(me.x - kk.x) || 1; kk.moveLeft = clamp(Math.abs(me.x - kk.x) - 30, 20, 220); kk.vy = -70; kk.tetherFrom = o; }
           else if (p.sh === 'flip') { this.launchTank(kk, -this.rand(470, 560), (kk.x >= x ? 1 : -1) * this.rand(70, 130), o); } // send it tumbling end-over-end through the air
-          else if (p.sh === 'wreck') { const dir = kk.x >= x ? 1 : -1, kb = kk; kk.moveDir = dir; kk.moveLeft = 70; this.after(0.55, () => { if (!kb.dead && !this.isBuried(kb)) { kb.moveDir = -dir; kb.moveLeft = 70; S.traces[kb.id] = null; } }); }
+          else if (p.sh === 'wreck') { const dir = kk.x >= x ? 1 : -1, kb = kk; kk.jammed = 1; kk.moveDir = dir; kk.moveLeft = 70; this.after(0.55, () => { if (!kb.dead && !this.isBuried(kb)) { kb.moveDir = -dir; kb.moveLeft = 70; S.traces[kb.id] = null; } }); }
           else if (p.sh === 'knock') { this.carve(kk.x, kk.y + 12, 18, 0.3); kk.vy = Math.max(kk.vy, 120); }
           const lab: Record<string, string> = { fling: 'flung!', vacuum: 'pulled in!', push: 'shoved', rope: 'roped!', wreck: 'wrecked!', knock: 'slammed!', flip: 'flipped!' };
           if (lab[p.sh || '']) { this.floatText(kk, lab[p.sh || ''], this.colorOf(o)); S.booms.push({ x: kk.x, y: kk.y - 8, r: 22, t: 0, c: this.colorOf(o), soft: true }); }
@@ -1455,7 +1455,7 @@ export class Engine {
   inGoo(t: Tank): boolean { for (const g of this.S.goos) if (Math.abs(t.x - g.x) < g.r && t.y > g.y - 24 && t.y < g.y + 34) return true; return false; }
   startMove(t: Tank, dir: number): boolean {
     const S = this.S;
-    if ((t.fuel <= 0 && !S.sandbox) || t.moveLeft > 0 || this.isBuried(t) || (!!t.rooted && t.rooted > 0)) return false;
+    if ((t.fuel <= 0 && !S.sandbox) || t.moveLeft > 0 || this.isBuried(t) || (!!t.rooted && t.rooted > 0) || (!!t.jammed && t.jammed > 0)) return false;
     if (!S.sandbox) t.fuel--;
     t.moveLeft = S.env.weather === 'snow' ? 26 : 40; t.moveDir = dir; // deep snow bogs the treads
     for (const k of S.tanks) k.rangeN = 0;

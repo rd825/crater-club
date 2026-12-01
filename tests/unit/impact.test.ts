@@ -285,6 +285,22 @@ describe('reworked weapons & terraform', () => {
     expect(foe.rooted || 0).toBeGreaterThan(0); // glued — can't drive next turn
   });
 
+  it('Wrecker stops its victim driving or shaping on its next turn', () => {
+    const { eng, me, foe } = arena(111);
+    eng.loadAndAim('wrecker', foe);
+    eng.fire();
+    resolve(eng);
+    expect(foe.jammed || 0).toBe(1);
+    expect(me.jammed || 0).toBe(0);
+    eng.S.phase = 'aim'; foe.moveLeft = 0; foe.fuel = 2;
+    expect(eng.startMove(foe, 1)).toBe(false);
+    expect(eng.doShape(foe, 'wall')).toBe(false);
+    expect(foe.usedShapes).toEqual([]);
+    expect(foe.fuel).toBe(2);
+    foe.jammed = 0; // the jam wears off after the tank's own turn
+    expect(eng.startMove(foe, 1)).toBe(true);
+  });
+
   it('Fling knocks the struck tank sideways', () => {
     const { eng } = arena(111);
     const me = eng.cur();

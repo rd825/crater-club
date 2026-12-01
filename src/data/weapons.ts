@@ -162,7 +162,7 @@ export const WEAPONS: Record<string, Weapon> = {
   fling: { name: 'Fling', desc: 'Slingshots the nearest rival across the map.', rating: 3.2, spec: { r: 30, dmg: 14, kind: 'shove', sh: 'fling' } },
   vacuum: { name: 'Vacuum Cannon', desc: 'Hurls the nearest rival up and toward you.', rating: 3.3, spec: { r: 28, dmg: 12, kind: 'shove', sh: 'vacuum' } },
   knockback: { name: 'Knockback', desc: 'Hammers the nearest rival down into a pit.', rating: 3.3, spec: { r: 30, dmg: 20, kind: 'shove', sh: 'knock' } },
-  wrecker: { name: 'Wrecker', desc: 'Grabs the tank it hits and slams it back and forth.', rating: 3.4, spec: { r: 30, dmg: 24, kind: 'shove', sh: 'wreck' } },
+  wrecker: { name: 'Wrecker', desc: 'Slams a rival about. It can’t drive or shape next turn.', rating: 3.4, spec: { r: 30, dmg: 24, kind: 'shove', sh: 'wreck' } },
   bumprockets: { name: 'Bump Rockets', desc: 'Five small rockets that shove every tank nearby.', rating: 3.2, spec: { r: 18, dmg: 8, kind: 'shove', sh: 'bump', danger: 80 }, pellets: 5 },
   quake: { name: 'Earthquake', desc: 'Throws every other tank nearby up. Closer falls harder.', rating: 3.4, spec: { r: 40, dmg: 14, kind: 'quake', danger: 120 } },
   sinker: { name: 'Sinker', desc: 'Drives the nearest rival deep into the ground.', rating: 3.2, spec: { r: 30, dmg: 16, kind: 'shove', sh: 'sinker' } },
