@@ -25,7 +25,11 @@ export default defineConfig({
     // The parallel suite: every spec except the perf probe.
     // Half device scale: the field fills the window and headless Chromium paints it on the CPU, so at
     // full scale four parallel pages starve each other. Layout is in CSS px and is unaffected.
-    { name: 'e2e', testIgnore: /perf\.spec\.ts/, use: { ...devices['Desktop Chrome'], deviceScaleFactor: 0.5, trace: TRACE, screenshot: 'only-on-failure' } },
+    { name: 'e2e', testIgnore: /(perf|mobile)\.spec\.ts/, use: { ...devices['Desktop Chrome'], deviceScaleFactor: 0.5, trace: TRACE, screenshot: 'only-on-failure' } },
+    // A phone: touch, no hover, a coarse pointer. Chromium, built by hand rather than from the
+    // iPhone presets, which need WebKit and assume a page without viewport-fit=cover. Each test
+    // sets its own window size and safe-area insets.
+    { name: 'mobile', testMatch: /mobile\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1, trace: TRACE, screenshot: 'only-on-failure' } },
     // The perf probe runs after 'e2e' completes, so it has the machine to itself and its real
     // frame-timing measurement isn't skewed by neighbours competing for the CPU.
     { name: 'perf', testMatch: /perf\.spec\.ts/, dependencies: ['e2e'], use: { ...devices['Desktop Chrome'] } },

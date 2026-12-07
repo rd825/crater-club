@@ -20,10 +20,18 @@
   --r-lg: 16px;
   --r-md: 12px;
   --r-sm: 9px;
+  /* Safe-area insets (notch, rounded corners, home bar), named once so every rule and the e2e
+     tests (which can override them) read the same values. index.html sets viewport-fit=cover. */
+  --sa-t: env(safe-area-inset-top, 0px);
+  --sa-r: env(safe-area-inset-right, 0px);
+  --sa-b: env(safe-area-inset-bottom, 0px);
+  --sa-l: env(safe-area-inset-left, 0px);
 }
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
+/* a drag that runs off the field must never bounce the page or pull it to refresh */
+html { overscroll-behavior: none; }
 /* dvh tracks a phone's collapsing browser bars, so the dock is never pushed under them */
 @supports (height: 100dvh) { html, body, #root { height: 100dvh; } }
 /* Settings → Text size: Large scales the interface chrome (not the field itself) */
@@ -42,6 +50,10 @@ body {
 /* The field runs edge to edge; the scoreboard and the rail keep clear of the notch / rounded
    corners themselves (index.html sets viewport-fit=cover). */
 .app { display: flex; flex-direction: column; height: 100%; }
+/* It's a game, not a document: a held thumb must not select a label or open the iOS callout.
+   (Text inputs and the sheets' own text stay selectable: see the overlay rules.) */
+.app { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.overlay input, .overlay .errtext { -webkit-user-select: text; user-select: text; }
 /* keyboard focus is always visible, even where the design leans on hover */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
 /* a dialog takes focus itself when it opens (so Tab starts inside it); that needs no ring */
@@ -57,7 +69,7 @@ button:focus-visible, .chip:focus-visible { outline-offset: 2px; }
 .bar {
   position: absolute; inset: 0 0 auto 0; z-index: 2;
   display: flex; gap: 10px; align-items: flex-start;
-  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
+  padding: max(8px, var(--sa-t)) max(10px, var(--sa-r)) 0 max(10px, var(--sa-l));
   pointer-events: none; /* a drag-to-aim passes through to the field; only Menu is clickable */
 }
 .seats { display: flex; gap: 6px; flex: 0 1 auto; flex-wrap: wrap; min-width: 0; max-width: calc(100% - 250px); }
@@ -139,14 +151,21 @@ button:focus-visible, .chip:focus-visible { outline-offset: 2px; }
 .dock {
   position: relative; z-index: 3; flex: none;
   display: flex; gap: 6px 18px; flex-wrap: wrap; align-items: flex-end;
-  padding: 8px max(12px, env(safe-area-inset-right)) max(9px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  padding: 8px max(12px, var(--sa-r)) max(9px, var(--sa-b)) max(12px, var(--sa-l));
+  touch-action: manipulation; /* no double-tap zoom on a quick second press */
   background: linear-gradient(180deg, var(--panel-2), var(--panel));
   border-top: 1px solid var(--line-2);
   box-shadow: inset 0 1px 0 var(--sheen);
 }
 .grp { display: flex; flex-direction: column; gap: 5px; min-width: 0; position: relative; }
+/* The console's two halves (move & load | aim & fire). On the rail they are invisible wrappers and
+   their groups sit in the rail's own row; on a phone they become the two grips (see the end). */
+.half { display: contents; }
+/* parts that exist only on the phone grips */
+.gripmenu, .shape-toggle, .fuel, .wn-badge, .meta .loaded { display: none; }
+.shapepop { display: contents; }
 /* hairline between neighbouring groups */
-.grp + .grp::before, .grp + .act::before {
+.grp + .grp::before, .grp + .act::before, .half.rhs > .grp:first-child::before {
   content: ""; position: absolute; left: -9px; top: 3px; bottom: 3px; width: 1px;
   background: linear-gradient(180deg, #0000, var(--line-2) 25%, var(--line-2) 75%, #0000);
 }
@@ -279,13 +298,13 @@ button:focus-visible, .chip:focus-visible { outline-offset: 2px; }
   .dock { gap: 6px 14px; }
   .arsenal { flex: 1 1 200px; min-width: 180px; }
   .gauge { flex: 1 1 150px; min-width: 140px; }
-  .grp + .grp::before, .grp + .act::before { left: -7px; }
+  .grp + .grp::before, .grp + .act::before, .half.rhs > .grp:first-child::before { left: -7px; }
   .wn-desc { display: none; }
   .fire { min-width: 104px; }
 }
 @media (max-width: 900px) {
   .arsenal { flex-basis: 100%; order: -1; }
-  .arsenal::before, .arsenal + .grp::before { display: none; }
+  .arsenal::before, .half.rhs > .grp:first-child::before { display: none; }
   .gauge { max-width: none; }
   .act { flex: 1 1 120px; }
   .fire { flex: 1; }
@@ -304,8 +323,8 @@ button:focus-visible, .chip:focus-visible { outline-offset: 2px; }
 /* Short windows (a phone held sideways): the rail drops to a single slim line. Captions and
    sliders go; angle and power become stepper + readout, since dragging on the field sets both. */
 @media (max-height: 540px) {
-  .dock { flex-wrap: nowrap; gap: 0 10px; padding-top: 5px; padding-bottom: max(5px, env(safe-area-inset-bottom)); align-items: center; }
-  .grp + .grp::before, .grp + .act::before { display: none; }
+  .dock { flex-wrap: nowrap; gap: 0 10px; padding-top: 5px; padding-bottom: max(5px, var(--sa-b)); align-items: center; }
+  .grp + .grp::before, .grp + .act::before, .half.rhs > .grp:first-child::before { display: none; }
   .dock .row > button, .toolrow button, .slide button { height: 34px; }
   .drive .cap, .shape .cap, .arsenal .cap { display: none; }
   .toolrow { gap: 4px; }
@@ -327,6 +346,8 @@ button:focus-visible, .chip:focus-visible { outline-offset: 2px; }
   .firekey { display: none; }
   .dock .fire.two { min-width: 112px; }
   .tray { max-height: 62vh; }
+  /* the sheet scrolls as a whole: no second scroll area nested inside it */
+  .cards { max-height: none; overflow: visible; }
   .prole, .pscore .unit { display: none; }
   .pcard { padding: 3px 8px; min-width: 0; }
   .meta { padding: 3px 8px; }
@@ -341,7 +362,8 @@ button {
   border-radius: var(--r-sm); padding: 7px 13px; font-family: inherit; font-size: 13px;
   cursor: pointer; transition: border-color .12s, background .12s, transform .06s, color .12s;
 }
-button:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 60%, #fff0); }
+/* hover-capable pointers only: on a touch screen :hover sticks after a tap and left buttons amber */
+@media (hover: hover) { button:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 60%, #fff0); } }
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { opacity: .38; cursor: default; }
 button.ghost { background: #ffffff08; border-color: var(--line); }
@@ -387,7 +409,9 @@ input[type='range']::-moz-range-thumb {
 .overlay {
   position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
   background: radial-gradient(120% 90% at 50% 0%, #0b0a16d0, #04030acc);
-  backdrop-filter: blur(5px); padding: 16px; z-index: 10;
+  backdrop-filter: blur(5px); z-index: 10;
+  padding: max(16px, var(--sa-t)) max(16px, var(--sa-r)) max(16px, var(--sa-b)) max(16px, var(--sa-l));
+  touch-action: manipulation;
 }
 .overlay.open { display: flex; }
 .sheet {
@@ -395,7 +419,7 @@ input[type='range']::-moz-range-thumb {
     linear-gradient(180deg, var(--sheen), #0000 90px),
     linear-gradient(180deg, var(--panel-2), var(--panel));
   border: 1px solid var(--line-2); border-radius: var(--r-lg);
-  padding: 16px 20px; width: min(540px, 100%); max-height: min(94vh, 760px); overflow-y: auto;
+  padding: 16px 20px; width: min(540px, 100%); max-height: min(760px, 100%); overflow-y: auto; overscroll-behavior: contain;
   box-shadow: 0 30px 90px -24px #000, inset 0 1px 0 var(--sheen);
 }
 .sheet.wide { width: min(880px, 100%); }
@@ -536,12 +560,146 @@ kbd { background: var(--panel-2); border: 1px solid var(--line-2); border-bottom
 @media (pointer: coarse) {
   .dock .row > button, .toolrow button, .slide button, .barbtns button { height: 44px; }
   .newmap { min-width: 44px; }
-  .cancel { height: 40px; }
+  .cancel, .dock .fire { height: 44px; }
   .drive .row button, .toolrow button, .slide button { min-width: 44px; }
   input[type='range'] { height: 32px; }
+  /* iOS zooms the whole page into any field set under 16px when it takes focus, and stays zoomed */
+  select, input, input[type='number'], .pname-in, .coderow input, .draftbar input[type='search'] { font-size: 16px; }
+  /* a blur over a canvas that repaints every frame is costly on a phone; the tint alone will do */
+  .overlay { backdrop-filter: none; background: radial-gradient(120% 90% at 50% 0%, #0b0a16e6, #04030ae0); }
+}
+/* How to play speaks to the keyboard, or to a finger on a touch screen */
+.for-touch { display: none; }
+/* No keyboard in sight: the key-hint caps would only be clutter. */
+@media (hover: none) and (pointer: coarse) {
+  .keys, .firekey, .for-keys { display: none; }
+  .for-touch { display: block; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .fire.armed { animation: none; }
   * { transition-duration: .01ms !important; }
 }
+
+/* ============================ phone grips ============================
+   A phone held sideways. The console splits down the middle and each half slides out to an edge,
+   under a thumb, like the grips of a handheld: the left moves and loads (Menu, shaping, the loaded
+   weapon, driving), the right aims and fires (angle, power, and a tall Fire trigger). The field
+   keeps the full height between them and nothing is laid over the ground. One 44px column a side:
+   on a phone the field is limited by its width, so every px of grip comes out of the picture.
+   controller.resize() sees the grips through the stage's side margins (margins, not padding: it
+   reads clientWidth). This block comes last and resets what the width and short-window rules
+   above leave behind. */
+@media (pointer: coarse) and (max-height: 540px) and (orientation: landscape) {
+  .app {
+    --grip-w: 52px;
+    --grip-l: calc(max(8px, var(--sa-l)) + var(--grip-w));
+    --grip-r: calc(max(8px, var(--sa-r)) + var(--grip-w));
+    position: relative;
+  }
+  .stage { margin: 0 var(--grip-r) 0 var(--grip-l); }
+  .dock {
+    position: absolute; inset: 0; z-index: 3;
+    display: flex; flex-wrap: nowrap; justify-content: space-between; align-items: stretch; gap: 0;
+    padding: 0; background: none; border: 0; box-shadow: none;
+    pointer-events: none; /* the middle is the field: only the grips take presses */
+  }
+  .big-text .dock { zoom: 1; }
+  .half {
+    display: flex; flex-direction: column; align-items: center; gap: 6px; position: relative;
+    pointer-events: auto;
+    touch-action: none; /* two thumbs on the grips must never pinch-zoom the page */
+    padding: max(8px, var(--sa-t)) 4px max(8px, var(--sa-b));
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    box-shadow: inset 0 1px 0 var(--sheen);
+  }
+  .half.lhs { width: var(--grip-l); padding-left: max(8px, var(--sa-l)); border-right: 1px solid var(--line-2); }
+  .half.rhs { width: var(--grip-r); padding-right: max(8px, var(--sa-r)); border-left: 1px solid var(--line-2); }
+  .grp + .grp::before, .grp + .act::before, .half.rhs > .grp:first-child::before { display: none; }
+  .half .grp { flex: none; width: 44px; min-width: 0; max-width: none; gap: 4px; align-items: center; order: 0; }
+
+  /* ---- left grip: Menu, shaping, weapon; driving at the bottom, under the thumb ---- */
+  .gripmenu { display: block; flex: none; width: 44px; height: 44px; padding: 0; font-size: 11.5px; font-weight: 700; }
+  .half .shape { order: 1; position: static; } /* static: the tools open from the grip's foot */
+  .half .arsenal { order: 2; position: static; } /* static: the hand tray anchors to the grip */
+  .half .drive { order: 3; margin-top: auto; }
+  .drive .cap, .arsenal .cap { display: none; }
+  .drive .row, .arsenal .row { flex-direction: column; align-items: center; gap: 4px; }
+  .fuel { display: block; font-family: var(--display); font-weight: 400; font-size: 13px; line-height: 1; color: var(--muted); font-feature-settings: 'tnum' 1; }
+
+  .shape-toggle { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; }
+  .shape-toggle[aria-expanded='true'] { border-color: color-mix(in srgb, var(--accent) 65%, #fff0); background: color-mix(in srgb, var(--accent) 13%, var(--panel-2)); }
+  .shape-toggle.pending:not(:disabled) { border-color: var(--armed); }
+  /* The tools open beside the grip along the foot of the field. The deep ground there is the one
+     strip no tank stands on, so the preview of what they'll build stays in sight. They shut once
+     used. */
+  .shapepop { display: none; }
+  .shapepop.open {
+    display: flex; flex-direction: column; gap: 7px; position: absolute; z-index: 5;
+    left: calc(100% + 8px); bottom: max(8px, var(--sa-b)); width: max-content; padding: 8px 8px 9px;
+    border-radius: var(--r-md); background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    border: 1px solid var(--line-2); box-shadow: 0 18px 50px -16px #000, inset 0 1px 0 var(--sheen);
+  }
+  .shapepop .cap { display: flex; height: auto; padding: 0 2px; }
+  .shapepop .toolrow { display: flex; gap: 6px; }
+  .shapepop .toolrow button { width: auto; padding: 0 11px 0 9px; gap: 6px; }
+  .shapepop .toolrow button span { display: inline; }
+
+  .arsenal .step { display: none; }
+  .weapon-now { flex: none; width: 44px; padding: 0; flex-direction: column; justify-content: center; gap: 3px; }
+  .weapon-now .wn-text, .weapon-now .wn-chg { display: none; }
+  .wn-badge { display: block; font-size: 10px; font-weight: 800; line-height: 1; color: var(--accent); font-feature-settings: 'tnum' 1; }
+  /* the hand: a tall list beside the grip, scrolled with a finger */
+  .tray {
+    left: calc(100% + 8px); top: 8px; bottom: 8px; max-height: none; width: min(360px, 60vw);
+    grid-template-columns: 1fr; align-content: start;
+    touch-action: pan-y; overscroll-behavior: contain;
+  }
+  .tray .chip { min-height: 48px; }
+
+  /* ---- right grip: each gauge is button / readout / button; Fire takes the rest ---- */
+  .gauge { flex-direction: column; }
+  .gauge .slide { display: contents; }
+  .gauge .slide input { display: none; }
+  .half .slide button { font-size: 17px; }
+  .gauge .cap { order: 2; width: 56px; height: auto; min-width: 0; justify-content: center; }
+  .gauge .cap > span, .gauge .cap .keys { display: none; }
+  .gauge .cap output { margin: 0; font-size: 12.5px; color: var(--accent); }
+  .gauge.angle .slide button:first-of-type, .gauge.power .slide button:last-of-type { order: 1; }
+  .gauge.angle .slide button:last-of-type, .gauge.power .slide button:first-of-type { order: 3; }
+  .act { flex: 1 1 auto; width: 44px; min-height: 56px; margin: 4px 0 0; align-self: center; flex-direction: column; }
+  /* The trigger: a tall amber plate under the right thumb, its word set on end. Holding the
+     width of a single 44px column keeps Fire and Confirm from ever moving the field. */
+  .dock .fire, .dock .fire.two {
+    flex: 1 1 auto; width: 44px; min-width: 0; height: auto; min-height: 56px;
+    padding: 8px 0; flex-direction: column; font-size: 15px;
+    container-type: size; /* its height is set by the grip, never by the word on it */
+  }
+  /* the word shrinks to the trigger on a short screen, so "Confirm" always fits end to end */
+  .fire > span:first-child {
+    writing-mode: vertical-rl; rotate: 180deg; letter-spacing: 1px; white-space: nowrap;
+    font-size: clamp(11px, calc((100cqh - 18px) / 5.4), 15px);
+  }
+  /* Cancel floats over the field beside the trigger, so arming never reflows the grip */
+  .cancel { right: calc(100% + 14px); bottom: 0; height: 44px; }
+
+  /* ---- scoreboard: Menu has moved to the grip; the meta plate names the loaded weapon ---- */
+  .bar { padding: max(6px, var(--sa-t)) 8px 0; }
+  .barbtns { display: none; }
+  .seats { max-width: calc(100% - 170px); }
+  .meta .loaded { display: block; max-width: 24ch; font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* ============================ turn your phone ============================ */
+.rotate-card { width: min(340px, 100%); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 22px 18px; text-align: center; }
+.rotate-card h2 { font-family: var(--display); font-weight: 400; font-size: 22px; line-height: 1.15; letter-spacing: .3px; margin: 2px 0 0; text-wrap: balance; }
+.rotate-card .lede { margin: 0; }
+.rotate-card .go { align-self: stretch; }
+.rotate-phone { width: 92px; height: 92px; overflow: visible; }
+.rotate-phone .rotate-arc, .rotate-phone .rotate-tip { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.rotate-phone .rotate-body rect { fill: none; stroke: var(--text); stroke-width: 3; }
+.rotate-phone .rotate-body .rotate-screen { fill: color-mix(in srgb, var(--accent) 22%, #0000); stroke: none; }
+.rotate-phone .rotate-body circle { fill: var(--text); }
+.rotate-body { transform-box: view-box; transform-origin: 48px 51px; animation: turn-phone 2.8s ease-in-out infinite; }
+@keyframes turn-phone { 0%, 22% { transform: rotate(0deg); } 52%, 84% { transform: rotate(90deg); } 100% { transform: rotate(0deg); } }
+@media (prefers-reduced-motion: reduce) { .rotate-body { animation: none; } }

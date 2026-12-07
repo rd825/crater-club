@@ -27,7 +27,7 @@ npm run lint         # ESLint (typescript-eslint + react-hooks)
 npm run test         # Vitest: pure-engine unit + integration tests
 npm run test:coverage  # the same, with a v8 coverage report for src/engine + src/data
 npm run balance      # ~20 min: measures every weapon in headless rounds → tests/balance/out/weapon-balance.md
-npm run test:e2e     # Playwright: match matrix, playground, human input, resume, perf probe
+npm run test:e2e     # Playwright: match matrix, playground, human input, resume, phone (touch), perf probe
 ```
 
 One-time Playwright setup: `npx playwright install chromium`. CI runs typecheck + lint + unit +
@@ -54,9 +54,10 @@ src/
   audio/     WebAudio sfx (implements AudioBridge); music.ts (optional music: loops the track in public/music/)
   game/      controller.ts (owns engine + renderer + rAF loop + input + settings + resume),
              store.ts (useSyncExternalStore), record.ts (lifetime record, weapon tallies, series,
-             map codes, share text; pure), gamepad.ts (standard-layout pad → controller actions)
-  ui/        React shell: App, Hud (Scoreboard floating on the field + the Console rail under it),
-             Menu, Draft, Picker, GameOver, Crash, Help,
+             map codes, share text; pure), gamepad.ts (standard-layout pad → controller actions),
+             touch.ts (swipe-aim maths, canvas label scale, the upright-phone rule; pure)
+  ui/        React shell: App, Hud (Scoreboard floating on the field + the Console rail under it,
+             or the two phone grips beside it), Menu, Draft, Picker, GameOver, Crash, Help, Rotate,
              Pause (pause sheet during a match, Settings from setup), Codex (weapons + record);
              useDialog (focus-in + Tab trap for every overlay)
 tests/
@@ -65,11 +66,13 @@ tests/
              (options, AI awareness, snapshot validation, turn timer, teams, id migration), record
              (lifetime record, winner flags, names, map codes, series), mapgen (terrain invariants
              across every biome/size/seat count), gamepad, environment (streams and waterfalls,
-             cave-ins, tides, eruptions)
+             cave-ins, tides, eruptions), touch (swipe aim, label scale, upright pause)
   e2e/       Playwright — match matrix, playground, human, resume, perf (FAST time-warp shim),
              ui (dialogs, draft, pause/leave, crash recovery, how-to-play, share + record, glow,
              codex, series + map code, teams + timer),
-             offline (service worker)
+             offline (service worker), mobile (its own Playwright project: touch + coarse
+             pointer; the grips across phone sizes and safe-area insets, swipe aim, hold-to-repeat,
+             hand and shaping popovers, portrait sheets and the rotate pause)
   visual/    visual-diff.mjs — screenshots this build vs legacy/index.html; reporting tool
   helpers/   headless match harness (FakeClock + runMatch)
 ```
@@ -117,8 +120,33 @@ tests/
   takes over 85% of a 2000×1054 window. Nothing on the rail may change its width mid-turn (that
   re-wraps the rail and resizes the field): Cancel floats above Fire, and Fire holds the width of
   "Confirm" while Confirm shots is on. A mouse click on the rail hands focus back to the page so
-  Space and the arrows keep working. `Renderer.plates` tells the canvas what the name-plates
-  cover so the aim readout, pennant and banner stay clear.
+  Space and the arrows keep working. `Renderer.plates` / `Renderer.meta` tell the canvas what the
+  name-plates and the round readout cover so the aim readout, pennant and banner stay clear.
+- **Phones get grips, by CSS alone:** under `(pointer:coarse) and (max-height:540px) and
+  (orientation:landscape)` (the last block in `styles.css`) the Console's two halves (`.half.lhs`
+  = Menu, shaping, weapon, drive; `.half.rhs` = angle, power, a tall Fire) become one 44px column
+  down each side, and `.stage` gets side margins so `resize()` (which reads `clientWidth`) fits the
+  field between them at full height. On the rail the halves are `display: contents` (never put that
+  on `section.dock`: WebKit drops its landmark). On the grips Cancel floats over the field left of
+  Fire, the hand tray and the shaping tools open beside the left grip (tools along the field's
+  foot, where no tank stands), the loaded weapon's name moves to the meta plate (`.meta .loaded`),
+  and Fire's word is set on end and sized to the trigger (`container-type: size`). One column a
+  side is deliberate: on a phone the field is width-limited, so each px of grip is a px of field.
+  `tests/e2e/mobile.spec.ts` checks 44px targets inside the safe area across six phone sizes.
+- **Canvas labels scale on small fields:** `Renderer.ui = uiScale(cssW, W)` (1 on a big screen, up
+  to 2.2) enlarges the aim readout, name tags, wind pennant, banner and damage numbers so a phone's
+  labels stay readable; `tag()` takes a size and a scale. Desktop fields over ~1080px wide are
+  unchanged.
+- **Swipe aim on touch:** a finger anywhere on the field adjusts the aim from where it is, locked
+  to one axis per swipe after 8px (`touch.lockAxis` / `relAim`: sideways turns the barrel, up and
+  down sets power). A finger within 30 CSS px of the aim line's end (`aimEnd`, shared with the
+  renderer) drags it directly, as a mouse does near the tank. Only the pointer that started the
+  drag is followed. `setAim()` bumps the store only when a whole value changes. Angle and power
+  buttons repeat while held (`useRepeat` in Hud.tsx, timed on the real clock).
+- **An upright phone pauses a live match:** `checkUpright()` runs every frame through the pure
+  `uprightStep()`: with no sheet open it pauses and shows the Rotate card; it only releases a pause
+  it made (`uprightHeld`) and never over a sheet, so it can't undo Pause, the Picker or the Draft.
+  Menus and sheets themselves work upright.
 - **Balance by measurement:** weapon damage is tuned so measured damage per shot tracks `rating`
   (`npm run balance`; `BALANCE_IDS=a,b BALANCE_SEEDS=15` for a subset). Re-measure before and after
   changing a weapon; `docs/weapon-balance-baseline.md` has the first full run and the rebalance.

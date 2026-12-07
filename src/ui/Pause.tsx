@@ -34,6 +34,12 @@ export function Pause(): React.JSX.Element {
             {g.store.glowOk && pick('Glow effect', 'glow')}
             {pick('Text size', 'text')}
             {pick('Confirm shots', 'confirm')}
+            {/* where the browser allows it (Android, desktop; not iPhone): hides the browser's bars */}
+            {document.fullscreenEnabled && (
+              <label className="field"><span>Full screen</span>
+                <button type="button" className="ghost" aria-pressed={g.store.fullscreen} onClick={() => g.toggleFullscreen()}>{g.store.fullscreen ? 'On' : 'Off'}</button>
+              </label>
+            )}
           </div>
         </div>
         <div className="go">
