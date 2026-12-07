@@ -26,3 +26,13 @@ export const aimText = (a: number): string => {
   const g = el > 0 ? (right ? '↗' : '↖') : right ? '↘' : '↙';
   return Math.abs(el) + '° ' + g;
 };
+
+/** How far (world px) the aim line reaches per point of power. The renderer draws that line and
+ *  the controller's drag handle sits on its end, so both read it from here. */
+export const AIM_LEN = 3.2;
+
+/** World position of the end of a tank's aim line (the barrel pivot sits 12px above its feet). */
+export function aimEnd(t: { x: number; y: number; angle: number; power: number }): { x: number; y: number } {
+  const a = (t.angle * Math.PI) / 180, len = t.power * AIM_LEN;
+  return { x: t.x + Math.cos(a) * len, y: t.y - 12 - Math.sin(a) * len };
+}

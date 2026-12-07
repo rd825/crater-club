@@ -11,7 +11,8 @@ import { Renderer } from '../render/draw.ts';
 import { Store } from './store.ts';
 import { DEFAULT_SETTINGS, validateSettings, type Settings } from '../data/options.ts';
 import { WEAPONS } from '../data/weapons.ts';
-import { clamp } from '../engine/math.ts';
+import { clamp, aimEnd } from '../engine/math.ts';
+import { lockAxis, relAim, uiScale, uprightStep, type AimAxis } from './touch.ts';
 import { Glow } from '../render/glow.ts';
 import { addMatch, addGame, seriesWinners, shareText, validateRecord, seedFromCode, randomCode } from './record.ts';
 import { Music } from '../audio/music.ts';
@@ -49,7 +50,15 @@ export class GameController {
   private stage: HTMLElement | null = null;
   private raf = 0;
   private last = 0;
-  private dragging = false;
+  /** The pointer aiming on the field, if any. 'abs' drags the end of the aim line (a mouse near
+   *  the tank, or a finger on the line's end); a finger anywhere else is a swipe, 'pending' until
+   *  it has moved far enough to lock to one axis (see touch.ts). Only this pointer is followed, so
+   *  a thumb holding a stepper on the rail can't hijack it. */
+  private drag: { id: number; mode: 'abs' | 'pending' | AimAxis; x0: number; y0: number; a0: number; p0: number } | null = null;
+  /** An upright phone (see checkUpright). */
+  private upMq = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(orientation: portrait) and (pointer: coarse)') : null;
+  /** The match is paused because the phone is upright (and by nothing else). */
+  private uprightHeld = false;
   private attached = false;
   /** Keyboard-highlighted shaping tool (A/D cycle it, Enter applies it). */
   selTool: ShapeTool = 'dig';
@@ -345,6 +354,10 @@ export class GameController {
     ro.observe(stage);
     window.addEventListener('resize', this.resize);
     for (const ev of ['pointerdown', 'keydown', 'touchend'] as const) window.addEventListener(ev, () => this.audio.wake(), { capture: true, passive: true });
+    // The field's hints speak to the last input used: "tap Fire" for a finger, "Esc" for a keyboard.
+    window.addEventListener('pointerdown', (e) => { if (this.renderer) this.renderer.touch = e.pointerType !== 'mouse'; }, { capture: true, passive: true });
+    window.addEventListener('keydown', () => { if (this.renderer) this.renderer.touch = false; }, { capture: true, passive: true });
+    document.addEventListener('fullscreenchange', () => { this.store.fullscreen = !!document.fullscreenElement; this.store.bump(); });
     // Interface tick on any button / select / disclosure press. Fire has its own sound, and the
     // Sound button is skipped so stepping the volume down isn't answered at the old level.
     window.addEventListener('click', (e) => {
@@ -363,6 +376,7 @@ export class GameController {
     cv.addEventListener('pointermove', this.onPointerMove);
     cv.addEventListener('pointerup', this.endDrag);
     cv.addEventListener('pointercancel', this.endDrag);
+    cv.addEventListener('lostpointercapture', this.endDrag);
   }
 
   resize = (): void => {
@@ -389,16 +403,52 @@ export class GameController {
     const app = stage.parentElement;
     const roomy = !!app && app.clientWidth >= 1100 && app.clientHeight - RAIL_H - HAND_ROW_H >= (app.clientWidth * H) / W;
     if (roomy !== this.store.roomy) { this.store.roomy = roomy; this.store.bump(); }
+    // Text and markers painted on the field grow when the field is drawn small (a phone).
+    if (this.renderer) this.renderer.ui = uiScale(cssW, W);
     this.measureHud();
+    this.checkUpright();
   };
 
-  /** Tell the renderer how much of the field's top-left corner the name-plates cover (in world
-   *  px), so it can keep the aim readout out from under them. */
+  /** Tell the renderer how much of the field's top corners the HUD covers (in world px): the
+   *  name-plates on the left and the round readout (+ Menu) on the right, so it can keep the aim
+   *  readout, the wind pennant and the banner out from under them. */
   private measureHud(): void {
-    const cv = this.cv, seats = cv?.parentElement?.querySelector('.seats');
-    if (!cv || !seats || !this.renderer) return;
+    const cv = this.cv, box = cv?.parentElement, seats = box?.querySelector('.seats');
+    if (!cv || !box || !seats || !this.renderer) return;
     const f = cv.getBoundingClientRect(), s = seats.getBoundingClientRect(), k = (this.engine.W || 1200) / (f.width || 1);
     this.renderer.plates = { w: (s.right - f.left) * k, h: (s.bottom - f.top) * k };
+    let left = Infinity, bottom = f.top;
+    for (const el of box.querySelectorAll('.meta, .barbtns')) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0) { left = Math.min(left, r.left); bottom = Math.max(bottom, r.bottom); }
+    }
+    this.renderer.meta = left < Infinity ? { x: (left - f.left) * k, h: (bottom - f.top) * k } : { x: Infinity, h: 0 };
+  }
+
+  /** A phone held upright can't show the field at a playable size, so during a live match it
+   *  pauses play behind a "turn your phone sideways" card (the Rotate overlay). See uprightStep. */
+  private checkUpright(): void {
+    const upright = !!this.upMq?.matches && Math.min(screen.width, screen.height) < 600;
+    const r = uprightStep({ upright, live: this.inLiveMatch(), overlay: this.store.overlay !== null, paused: this.engine.paused, held: this.uprightHeld });
+    if (r.paused !== this.engine.paused) {
+      if (r.paused) { this.engine.unarm(); this.drag = null; }
+      this.engine.paused = r.paused;
+    }
+    this.uprightHeld = r.held;
+    if (r.show !== this.store.upright) { this.store.upright = r.show; this.store.bump(); }
+  }
+
+  /** Full screen (where the browser allows it: Android, desktop; not iPhone), turned sideways. */
+  toggleFullscreen(): void {
+    const orient = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void>; unlock?: () => void };
+    if (document.fullscreenElement) {
+      try { orient?.unlock?.(); } catch { /* ignore */ }
+      void document.exitFullscreen?.().catch(() => {});
+      return;
+    }
+    void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })
+      .then(() => orient?.lock?.('landscape'))
+      .catch(() => { /* not allowed here: stay as we are */ });
   }
 
   private startLoop(): void {
@@ -410,6 +460,7 @@ export class GameController {
       this.pad.poll(now);
       this.buzz();
       if ((this.frameN = (this.frameN + 1) % 45) === 0) this.measureHud(); // plates wrap as names and counts change
+      this.checkUpright();
       // keep canvas backing in sync with world width (it changes per match)
       if (this.cv && this.engine.W && Math.abs(this.cv.height / this.cv.width - H / this.engine.W) > 0.001) this.resize();
       try {
@@ -560,9 +611,23 @@ export class GameController {
     const cv = this.cv!, r = cv.getBoundingClientRect();
     return { x: ((e.clientX - r.left) / r.width) * this.engine.W, y: ((e.clientY - r.top) / r.height) * H };
   }
+  /** A mouse grabs the aim near the tank or the end of its aim line (world px radii). */
   private nearHandle(e: PointerEvent): boolean {
-    const q = this.worldPt(e), t = this.engine.cur(), a = (t.angle * Math.PI) / 180, px = t.x, py = t.y - 12;
-    return Math.hypot(q.x - px, q.y - py) < 70 || Math.hypot(q.x - (px + Math.cos(a) * t.power * 3.2), q.y - (py - Math.sin(a) * t.power * 3.2)) < 46;
+    const q = this.worldPt(e), t = this.engine.cur(), end = aimEnd(t);
+    return Math.hypot(q.x - t.x, q.y - (t.y - 12)) < 70 || Math.hypot(q.x - end.x, q.y - end.y) < 46;
+  }
+  /** A finger grabs the end of the aim line within `cssR` CSS px, whatever the field's size. */
+  private nearEnd(e: PointerEvent, cssR: number): boolean {
+    const q = this.worldPt(e), end = aimEnd(this.engine.cur()), w = this.cv!.getBoundingClientRect().width || 1;
+    return Math.hypot(q.x - end.x, q.y - end.y) < (cssR * this.engine.W) / w;
+  }
+  /** Set the aim, cancelling an armed shot, and redraw the HUD only if a whole value changed. */
+  private setAim(v: { angle: number; power: number }): void {
+    const t = this.engine.cur();
+    if (Math.round(t.angle) === v.angle && Math.round(t.power) === v.power) return;
+    this.engine.unarm();
+    t.angle = v.angle; t.power = v.power;
+    this.store.bump();
   }
   private aimAt(e: PointerEvent): void {
     const q = this.worldPt(e), t: Tank = this.engine.cur(), dx = q.x - t.x, dy = t.y - 12 - q.y;
@@ -570,19 +635,27 @@ export class GameController {
     // atan2 gives (-180,180]; fold the down-left quadrant into our >180 convention so you
     // can drag the barrel below horizontal on either side.
     if (a < -90) a += 360;
-    this.unarm();
-    t.angle = Math.round(clamp(a, AMIN, AMAX));
-    t.power = Math.round(clamp(Math.hypot(dx, dy) / 3.2, 5, 100));
-    this.store.bump();
+    this.setAim({ angle: Math.round(clamp(a, AMIN, AMAX)), power: Math.round(clamp(Math.hypot(dx, dy) / 3.2, 5, 100)) });
   }
   private onPointerDown = (e: PointerEvent): void => {
-    if (!this.canHuman() || !this.nearHandle(e)) return;
-    this.dragging = true;
+    if (this.drag || !this.canHuman()) return;
+    const mode = e.pointerType !== 'mouse' ? (this.nearEnd(e, 30) ? 'abs' : 'pending') : this.nearHandle(e) ? 'abs' : null;
+    if (!mode) return;
+    const t = this.engine.cur();
+    this.drag = { id: e.pointerId, mode, x0: e.clientX, y0: e.clientY, a0: t.angle, p0: t.power };
     try { this.cv!.setPointerCapture(e.pointerId); } catch { /* ignore */ }
   };
   private onPointerMove = (e: PointerEvent): void => {
-    if (this.dragging && this.canHuman()) this.aimAt(e);
-    else if (this.cv) this.cv.style.cursor = this.canHuman() && this.nearHandle(e) ? 'grab' : 'default';
+    const d = this.drag;
+    if (!d || e.pointerId !== d.id) {
+      if (!d && e.pointerType === 'mouse' && this.cv) this.cv.style.cursor = this.canHuman() && this.nearHandle(e) ? 'grab' : 'default';
+      return;
+    }
+    if (!this.canHuman()) { this.drag = null; return; } // the turn ended under the finger
+    if (d.mode === 'abs') { this.aimAt(e); return; }
+    const dx = e.clientX - d.x0, dy = e.clientY - d.y0;
+    if (d.mode === 'pending') { const ax = lockAxis(dx, dy); if (!ax) return; d.mode = ax; }
+    this.setAim(relAim(d.a0, d.p0, dx, dy, d.mode));
   };
-  private endDrag = (): void => { this.dragging = false; };
+  private endDrag = (e: PointerEvent): void => { if (this.drag && e.pointerId === this.drag.id) this.drag = null; };
 }

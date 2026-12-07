@@ -28,6 +28,10 @@ export class Store {
   roomy = false;
   /** The Glow effect can run in this browser (needs WebGL). */
   glowOk = true;
+  /** A phone is held upright during a live match: the "turn sideways" card is up (play paused). */
+  upright = false;
+  /** The page is in full screen (see controller.toggleFullscreen). */
+  fullscreen = false;
 
   private listeners = new Set<() => void>();
 

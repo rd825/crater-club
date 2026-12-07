@@ -2,7 +2,7 @@
 // drawTank/drawProp/rr/tag/aimText/chipName. Imperative: no React in this path.
 
 import { CELL, WATER, INK, WATERC, LAVAC, REF, H } from '../engine/constants.ts';
-import { clamp, aimText } from '../engine/math.ts';
+import { clamp, aimText, aimEnd } from '../engine/math.ts';
 import { mix } from '../engine/color.ts';
 import { WEATHER } from '../data/weather.ts';
 import { WEAPONS } from '../data/weapons.ts';
@@ -21,6 +21,13 @@ export class Renderer {
   private frame = 0;
   /** World-px size of the block of name-plates the HUD lays over the top-left of the field. */
   plates = { w: 0, h: 0 };
+  /** World-px left edge and bottom of the round readout the HUD lays over the top-right. */
+  meta = { x: Infinity, h: 0 };
+  /** How much bigger to paint text and markers on the field (1 on a big screen; more when the
+   *  field is drawn small, so a phone's labels stay readable). Set by the controller on resize. */
+  ui = 1;
+  /** The last input was a finger or pen, so hints talk about tapping rather than keys. */
+  touch = false;
 
   constructor(public cv: HTMLCanvasElement) {
     this.ctx = cv.getContext('2d')!;
@@ -42,12 +49,21 @@ export class Renderer {
     const c = this.ctx;
     c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
   }
-  private tag(text: string, x: number, y: number, c: string, font?: string): void {
-    const ctx = this.ctx;
-    ctx.font = font || '700 13px "Bricolage Grotesque", system-ui, sans-serif'; ctx.textAlign = 'center';
-    const tw = ctx.measureText(text).width + 12;
-    ctx.fillStyle = INK; ctx.globalAlpha = 0.66; this.rr(x - tw / 2, y - 13, tw, 18, 6); ctx.fill(); ctx.globalAlpha = 1;
+  /** Width of the pill `tag()` would draw for this text. */
+  private tagW(text: string, size = 13, weight = 700, k = this.ui): number {
+    this.ctx.font = weight + ' ' + size * k + 'px "Bricolage Grotesque", system-ui, sans-serif';
+    return this.ctx.measureText(text).width + 12 * k;
+  }
+  /** A label on a dark pill, centred on x with its baseline at y; `k` scales it (see `ui`). */
+  private tag(text: string, x: number, y: number, c: string, size = 13, weight = 700, k = this.ui): void {
+    const ctx = this.ctx, tw = this.tagW(text, size, weight, k);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = INK; ctx.globalAlpha = 0.66; this.rr(x - tw / 2, y - 13 * k, tw, 18 * k, 6 * k); ctx.fill(); ctx.globalAlpha = 1;
     ctx.fillStyle = c; ctx.fillText(text, x, y);
+  }
+  /** How far down a label spanning [x0, x1] near the top must sit to clear the HUD plates. */
+  private hudBelow(x0: number, x1: number): number {
+    return Math.max(x0 < this.plates.w + 6 ? this.plates.h : 0, x1 > this.meta.x - 6 ? this.meta.h : 0);
   }
   private aimText(a: number): string { return aimText(a); }
   private chipName(eng: Engine, id: string): string { return id === 'encore' ? 'Encore (' + WEAPONS[eng.S.lastId || 'shell'].name + ')' : WEAPONS[id].name; }
@@ -368,36 +384,42 @@ export class Renderer {
       ctx.strokeStyle = '#f7ead9'; ctx.lineWidth = 1.5; ctx.stroke();
       ctx.fillStyle = col; ctx.strokeStyle = INK; ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.moveTo(m.x, m.y - 20); ctx.lineTo(m.x + 12, m.y - 15.5); ctx.lineTo(m.x, m.y - 11); ctx.closePath(); ctx.fill(); ctx.stroke();
-      this.tag(eng.offsetLabel(m.lab), m.x, m.y - 27, col, '700 12px "Bricolage Grotesque", system-ui, sans-serif');
+      this.tag(eng.offsetLabel(m.lab), m.x, m.y - 20 - 7 * this.ui, col, 12);
     }
     if (S.phase === 'aim' && !S.demo) {
-      const t = eng.cur(), a = (t.angle * Math.PI) / 180, len = t.power * 3.2, px = t.x, py = t.y - 12;
-      const ex = px + Math.cos(a) * len, ey = py - Math.sin(a) * len;
+      const t = eng.cur(), a = (t.angle * Math.PI) / 180, px = t.x, py = t.y - 12, ui = this.ui;
+      const { x: ex, y: ey } = aimEnd(t);
       ctx.beginPath(); ctx.moveTo(px + Math.cos(a) * 24, py - Math.sin(a) * 24); ctx.lineTo(ex, ey);
       ctx.strokeStyle = INK; ctx.globalAlpha = 0.3; ctx.lineWidth = 4; ctx.stroke();
       ctx.strokeStyle = t.color; ctx.globalAlpha = 0.85; ctx.lineWidth = 2; ctx.setLineDash([5, 6]); ctx.stroke(); ctx.setLineDash([]);
-      ctx.beginPath(); ctx.arc(ex, ey, 6, 0, 6.2832); ctx.fillStyle = eng.armed ? t.color : INK; ctx.fill(); ctx.stroke(); ctx.globalAlpha = 1;
-      this.tag(this.aimText(t.angle) + '  ·  ' + Math.round(t.power), clamp(ex, 60, W - 60), Math.max(clamp(ex, 60, W - 60) < this.plates.w + 40 ? this.plates.h + 18 : 22, ey - 14), '#f7ead9', '600 12px "Bricolage Grotesque", system-ui, sans-serif');
+      // the knob on the end is also the drag handle, so it grows with the labels on a small field
+      ctx.beginPath(); ctx.arc(ex, ey, 6 * Math.min(ui, 1.8), 0, 6.2832); ctx.fillStyle = eng.armed ? t.color : INK; ctx.fill(); ctx.stroke(); ctx.globalAlpha = 1;
+      const lab = this.aimText(t.angle) + '  ·  ' + Math.round(t.power), hw = this.tagW(lab, 12, 600) / 2 + 4;
+      const lx = clamp(ex, hw, W - hw), under = this.hudBelow(lx - hw, lx + hw);
+      this.tag(lab, lx, Math.max(under ? under + 18 * ui : 22 * ui, ey - 14 * ui), '#f7ead9', 12, 600);
     }
+    // Name tags grow less than the other labels: with eight tanks they would start to collide.
+    const nk = Math.min(this.ui, 1.6), hk = Math.min(this.ui, 1.5);
     for (const t of S.live) {
-      const top = t.y - 36, hot = eng.inLava(t);
-      this.tag(t.name + (eng.isBuried(t) ? ' (buried)' : '') + (hot ? ' (in lava)' : '') + (t.hiccup ? ' (hiccups)' : ''), t.x, top, t.color);
+      const top = t.y - 36 - (nk - 1) * 14, hot = eng.inLava(t);
+      this.tag(t.name + (eng.isBuried(t) ? ' (buried)' : '') + (hot ? ' (in lava)' : '') + (t.hiccup ? ' (hiccups)' : ''), t.x, top, t.color, 13, 700, nk);
       if (S.health) {
-        const w = 36, f = clamp(t.hp / S.cfg.health, 0, 1);
-        ctx.fillStyle = INK; this.rr(t.x - w / 2 - 1.5, top + 7, w + 3, 7, 3); ctx.fill();
-        ctx.fillStyle = f > 0.5 ? '#7be08a' : f > 0.25 ? '#ffc56b' : '#ff5a5a'; this.rr(t.x - w / 2, top + 8.5, Math.max(3, w * f), 4, 2); ctx.fill();
+        const w = 36 * hk, f = clamp(t.hp / S.cfg.health, 0, 1), by = top + 5 * nk + 2;
+        ctx.fillStyle = INK; this.rr(t.x - w / 2 - 1.5, by, w + 3, 7 * hk, 3); ctx.fill();
+        ctx.fillStyle = f > 0.5 ? '#7be08a' : f > 0.25 ? '#ffc56b' : '#ff5a5a'; this.rr(t.x - w / 2, by + 1.5 * hk, Math.max(3, w * f), 4 * hk, 2); ctx.fill();
       }
       if (S.phase === 'aim' && t === eng.cur()) {
-        const bob = reduced ? 0 : Math.sin(T * 5) * 2.5, y = top - 20 + bob;
-        ctx.beginPath(); ctx.moveTo(t.x, y + 6); ctx.lineTo(t.x - 6, y - 3); ctx.lineTo(t.x + 6, y - 3); ctx.closePath();
+        const bob = reduced ? 0 : Math.sin(T * 5) * 2.5, y = top - 20 * nk + bob;
+        ctx.beginPath(); ctx.moveTo(t.x, y + 6 * nk); ctx.lineTo(t.x - 6 * nk, y - 3 * nk); ctx.lineTo(t.x + 6 * nk, y - 3 * nk); ctx.closePath();
         ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke(); ctx.fillStyle = t.color; ctx.fill();
       }
     }
     ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+    const fk = Math.min(this.ui, 1.8);
     for (const f of S.floats) {
       const pop = reduced ? 1 : 1 + 0.6 * Math.max(0, 1 - f.t * 7);
-      ctx.font = '400 ' + Math.round(22 * pop) + 'px "Bowlby One", "Arial Black", sans-serif';
-      ctx.globalAlpha = clamp(1.5 - f.t, 0, 1); ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.c; ctx.fillText(f.text, f.x, f.y);
+      ctx.font = '400 ' + Math.round(22 * pop * fk) + 'px "Bowlby One", "Arial Black", sans-serif';
+      ctx.globalAlpha = clamp(1.5 - f.t, 0, 1); ctx.lineWidth = 4 * fk; ctx.strokeStyle = INK; ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.c; ctx.fillText(f.text, f.x, f.y);
     }
     ctx.globalAlpha = 1;
     ctx.restore();
@@ -407,27 +429,39 @@ export class Renderer {
     if (S.flash > 0.02) { ctx.fillStyle = 'rgba(255,255,255,' + S.flash * (reduced ? 0.12 : 0.45) + ')'; ctx.fillRect(0, 0, W, H); }
     // Wind pennant, top centre (the corners belong to the scoreboard): it streams the way the wind
     // blows and grows with its strength, with the figure beside the mast.
+    // When the HUD plates reach across the top centre (many crews, or a narrow window), the pennant
+    // and the banner drop below them instead of being drawn underneath.
+    const ui = this.ui;
     if (S.wind && !S.demo && S.phase !== 'over') {
-      const wd = Math.sign(S.wind), len = 16 + Math.abs(S.wind) * 1.1, px = W / 2, py = 12 + (this.plates.w > W / 2 - 70 ? this.plates.h + 6 : 0), wave = reduced ? 0 : Math.sin(T * 6) * 2.5;
-      const mast = () => { ctx.beginPath(); ctx.moveTo(px, py - 3); ctx.lineTo(px, py + 22); };
-      const flag = () => { ctx.beginPath(); ctx.moveTo(px, py); ctx.quadraticCurveTo(px + wd * len * 0.5, py + 2 + wave, px + wd * len, py + 7 - wave); ctx.quadraticCurveTo(px + wd * len * 0.5, py + 12 + wave, px, py + 14); ctx.closePath(); };
+      // drawn at its own origin and scaled whole, so it grows with the labels on a small field
+      const wd = Math.sign(S.wind), len = 16 + Math.abs(S.wind) * 1.1, wave = reduced ? 0 : Math.sin(T * 6) * 2.5;
+      const px = W / 2, under = this.hudBelow(px - 70 * ui, px + 70 * ui), py = 12 * ui + (under ? under + 6 : 0);
+      const mast = () => { ctx.beginPath(); ctx.moveTo(0, -3); ctx.lineTo(0, 22); };
+      const flag = () => { ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(wd * len * 0.5, 2 + wave, wd * len, 7 - wave); ctx.quadraticCurveTo(wd * len * 0.5, 12 + wave, 0, 14); ctx.closePath(); };
+      ctx.save(); ctx.translate(px, py); ctx.scale(ui, ui);
       ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       ctx.strokeStyle = INK; ctx.lineWidth = 5; mast(); ctx.stroke(); flag(); ctx.stroke();
       ctx.strokeStyle = '#f7ead9'; ctx.lineWidth = 2; mast(); ctx.stroke();
       ctx.fillStyle = '#ffc56b'; flag(); ctx.fill();
-      this.tag('wind ' + Math.abs(S.wind), px - wd * 34, py + 11, '#f7ead9', '600 12px "Bricolage Grotesque", system-ui, sans-serif');
+      this.tag('wind ' + Math.abs(S.wind), -wd * 34, 11, '#f7ead9', 12, 600, 1);
+      ctx.restore();
     }
-    // When the name-plates reach across the top centre (many crews, or a narrow window), the pennant
-    // and the banner drop below them instead of being drawn underneath.
-    const drop = this.plates.w > W / 2 - 70 ? this.plates.h + 6 : 0;
-    const big = (text: string, c: string, al: number) => {
-      ctx.globalAlpha = al; ctx.font = '400 ' + (text.length > 30 ? 24 : 34) + 'px "Bowlby One", "Arial Black", sans-serif'; ctx.textAlign = 'center';
-      ctx.lineWidth = 7; ctx.strokeStyle = INK; ctx.lineJoin = 'round'; ctx.strokeText(text, W / 2, 70 + drop); ctx.fillStyle = c; ctx.fillText(text, W / 2, 70 + drop); ctx.globalAlpha = 1;
+    const bk = Math.min(ui, 1.6);
+    const big = (text: string, c: string, al: number): number => {
+      ctx.font = '400 ' + (text.length > 30 ? 24 : 34) * bk + 'px "Bowlby One", "Arial Black", sans-serif';
+      // a long line on a narrow field is shrunk to fit rather than run off both sides
+      const tw = ctx.measureText(text).width, fit = Math.min(1, (W - 40) / (tw || 1));
+      if (fit < 1) ctx.font = '400 ' + (text.length > 30 ? 24 : 34) * bk * fit + 'px "Bowlby One", "Arial Black", sans-serif';
+      const half = (tw * fit) / 2, under = this.hudBelow(W / 2 - half, W / 2 + half), y = 34 + 36 * bk + (under ? under + 6 : 0);
+      ctx.globalAlpha = al; ctx.textAlign = 'center';
+      ctx.lineWidth = 7 * bk; ctx.strokeStyle = INK; ctx.lineJoin = 'round'; ctx.strokeText(text, W / 2, y); ctx.fillStyle = c; ctx.fillText(text, W / 2, y); ctx.globalAlpha = 1;
+      return y;
     };
     if (eng.armed && S.phase === 'aim' && !S.demo) {
       const t = eng.cur(), id = t.weapons[t.sel];
-      big('Fire ' + (S.tracerRound ? 'Tracer' : this.chipName(eng, id)) + '?', t.color, 1);
-      this.tag(this.aimText(t.angle) + ', power ' + Math.round(t.power) + '. Fire again to confirm, Esc to cancel.', W / 2, 100 + drop, '#f7ead9');
+      const y = big('Fire ' + (S.tracerRound ? 'Tracer' : this.chipName(eng, id)) + '?', t.color, 1);
+      const how = this.touch ? 'Tap Fire again to confirm, or Cancel.' : 'Fire again to confirm, Esc to cancel.';
+      this.tag(this.aimText(t.angle) + ', power ' + Math.round(t.power) + '. ' + how, W / 2, y + 30 * bk, '#f7ead9');
     } else if (S.banner && !S.demo) { const b = S.banner; big(b.text, b.c, clamp(Math.min(b.t * 5, (1.9 - b.t) * 2.5), 0, 1)); }
   }
 }

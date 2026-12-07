@@ -21,7 +21,8 @@ export function Help(): React.JSX.Element {
         <ol className="steps">
           <li>
             <h3><img src={iconSrc('shell')} alt="" width={20} height={20} />Aim and fire</h3>
-            <p><K>←</K><K>→</K> turn the barrel, <K>↑</K><K>↓</K> set the power, <K>Space</K> fires. Or drag from your tank: direction aims, distance is power. With Confirm shots on, the first press arms and the second fires.</p>
+            <p className="for-keys"><K>←</K><K>→</K> turn the barrel, <K>↑</K><K>↓</K> set the power, <K>Space</K> fires. Or drag from your tank: direction aims, distance is power. With Confirm shots on, the first press arms and the second fires.</p>
+            <p className="for-touch">Swipe anywhere on the field: sideways turns the barrel, up and down sets the power. Or drag the end of the aim line. The angle and power buttons move a step at a time and repeat while held. With Confirm shots on, the first tap on Fire arms and the second fires.</p>
           </li>
           <li>
             <h3><img src={iconSrc('tracer')} alt="" width={20} height={20} />Find your range</h3>
@@ -29,11 +30,13 @@ export function Help(): React.JSX.Element {
           </li>
           <li>
             <h3><img src={iconSrc('roller')} alt="" width={20} height={20} />Choose a weapon</h3>
-            <p><K>Q</K><K>E</K> switch weapons; the dock describes the one loaded. Each can be fired once. Some fly straight, some home in, roll downhill or tunnel, so the best pick depends on where your rival is sitting.</p>
+            <p className="for-keys"><K>Q</K><K>E</K> switch weapons; the dock describes the one loaded. Each can be fired once. Some fly straight, some home in, roll downhill or tunnel, so the best pick depends on where your rival is sitting.</p>
+            <p className="for-touch">Tap the loaded weapon to see your whole hand, with what each one does, and pick one. Each can be fired once. Some fly straight, some home in, roll downhill or tunnel, so the best pick depends on where your rival is sitting.</p>
           </li>
           <li>
             <h3><img src={iconSrc('dig')} alt="" width={20} height={20} />Shape the ground</h3>
-            <p>Dig a tunnel, raise a Mound, build Walls or lay a Bridge along your aim: one use of each for every three rounds (7 rounds is 2 each) (<K>A</K><K>D</K> to choose, <K>Enter</K> to build). <K>Z</K><K>X</K> drive, three moves a turn. A buried tank must Dig out before it can do anything else.</p>
+            <p className="for-keys">Dig a tunnel, raise a Mound, build Walls or lay a Bridge along your aim: one use of each for every three rounds (7 rounds is 2 each) (<K>A</K><K>D</K> to choose, <K>Enter</K> to build). <K>Z</K><K>X</K> drive, three moves a turn. A buried tank must Dig out before it can do anything else.</p>
+            <p className="for-touch">Dig a tunnel, raise a Mound, build Walls or lay a Bridge along your aim: one use of each for every three rounds (7 rounds is 2 each). Tap a tool to see where it will build, and tap it again to build. The ◀ ▶ buttons drive, three moves a turn. A buried tank must Dig out before it can do anything else.</p>
           </li>
           <li>
             <h3><img src={iconSrc('sauce')} alt="" width={20} height={20} />Mind the field</h3>
