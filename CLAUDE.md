@@ -130,7 +130,9 @@ tests/
   on `section.dock`: WebKit drops its landmark). On the grips Cancel floats over the field left of
   Fire, the hand tray and the shaping tools open beside the left grip (tools along the field's
   foot, where no tank stands), the loaded weapon's name moves to the meta plate (`.meta .loaded`),
-  and Fire's word is set on end and sized to the trigger (`container-type: size`). One column a
+  and Fire's word stays level and says Fire even when armed (the column is too narrow for
+  "Confirm"; red and the field's "Tap Fire again" line show it's armed). Don't set it on end: it
+  read as text that hadn't turned with the phone. One column a
   side is deliberate: on a phone the field is width-limited, so each px of grip is a px of field.
   `tests/e2e/mobile.spec.ts` checks 44px targets inside the safe area across six phone sizes.
 - **Canvas labels scale on small fields:** `Renderer.ui = uiScale(cssW, W)` (1 on a big screen, up

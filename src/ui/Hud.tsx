@@ -303,8 +303,12 @@ export function Console(): React.JSX.Element | null {
 
       <div className="act">
         {g.engine.isArmed() && <button type="button" className="cancel" onClick={() => g.unarm()}>Cancel</button>}
-        <button type="button" className={'fire' + (g.engine.isArmed() ? ' armed' : '') + (g.settings.confirm !== 'off' ? ' two' : '')} disabled={!mine} onClick={() => g.pressFire()}>
-          <span>{g.engine.isArmed() ? 'Confirm' : 'Fire'}</span>
+        <button type="button" className={'fire' + (g.engine.isArmed() ? ' armed' : '') + (g.settings.confirm !== 'off' ? ' two' : '')} disabled={!mine} onClick={() => g.pressFire()}
+          aria-label={g.engine.isArmed() ? 'Fire: confirm the shot' : 'Fire'}>
+          <span className="fire-word">{g.engine.isArmed() ? 'Confirm' : 'Fire'}</span>
+          {/* phone grips only: the trigger is one column wide, too narrow for "Confirm" set level,
+              so it keeps saying Fire; red, and the field's "Tap Fire again" line, say it's armed */}
+          <span className="fire-short">Fire</span>
           {mine && <span className="firekey" aria-hidden="true">Space</span>}
         </button>
       </div>
