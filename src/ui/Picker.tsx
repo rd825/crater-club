@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { useGame, useVersion } from './ctx.tsx';
-import { useDialog } from './useDialog.ts';
+import { useDialog, useBackdropClose } from './useDialog.ts';
+import { CloseX } from './CloseX.tsx';
 import { WEAPONS } from '../data/weapons.ts';
 import { iconSrc } from '../render/sprites.ts';
 
@@ -9,12 +10,14 @@ export function Picker(): React.JSX.Element | null {
   useVersion();
   const ref = useRef<HTMLDivElement>(null);
   useDialog(ref);
+  const backdrop = useBackdropClose(() => g.closePicker());
   const S = g.engine.S;
   if (!S?.sandbox) return null;
   const t = g.engine.cur();
   return (
-    <div className="overlay open" role="dialog" aria-modal="true" aria-label="Weapon picker" ref={ref} tabIndex={-1}>
+    <div className="overlay open" role="dialog" aria-modal="true" aria-label="Weapon picker" ref={ref} tabIndex={-1} {...backdrop}>
       <div className="sheet wide">
+        <CloseX onClose={() => g.closePicker()} />
         <h2>All {t.weapons.length} weapons</h2>
         <p className="lede">Pick one to load it. Nothing runs out in the playground.</p>
         <div className="cards">

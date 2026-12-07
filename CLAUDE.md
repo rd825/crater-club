@@ -55,7 +55,8 @@ src/
   game/      controller.ts (owns engine + renderer + rAF loop + input + settings + resume),
              store.ts (useSyncExternalStore), record.ts (lifetime record, weapon tallies, series,
              map codes, share text; pure), gamepad.ts (standard-layout pad → controller actions),
-             touch.ts (swipe-aim maths, canvas label scale, the upright-phone rule; pure)
+             touch.ts (swipe-aim maths, canvas label scale, the upright-phone rule; pure),
+             back.ts (what the Back button does from each screen; pure)
   ui/        React shell: App, Hud (Scoreboard floating on the field + the Console rail under it,
              or the two phone grips beside it), Menu, Draft, Picker, GameOver, Crash, Help, Rotate,
              Pause (pause sheet during a match, Settings from setup), Codex (weapons + record);
@@ -66,7 +67,7 @@ tests/
              (options, AI awareness, snapshot validation, turn timer, teams, id migration), record
              (lifetime record, winner flags, names, map codes, series), mapgen (terrain invariants
              across every biome/size/seat count), gamepad, environment (streams and waterfalls,
-             cave-ins, tides, eruptions), touch (swipe aim, label scale, upright pause)
+             cave-ins, tides, eruptions), touch (swipe aim, label scale, upright pause), back
   e2e/       Playwright — match matrix, playground, human, resume, perf (FAST time-warp shim),
              ui (dialogs, draft, pause/leave, crash recovery, how-to-play, share + record, glow,
              codex, series + map code, teams + timer),
@@ -149,6 +150,14 @@ tests/
   `uprightStep()`: with no sheet open it pauses and shows the Rotate card; it only releases a pause
   it made (`uprightHeld`) and never over a sheet, so it can't undo Pause, the Picker or the Draft.
   Menus and sheets themselves work upright.
+- **Back never leaves a game in progress:** the controller keeps one `history` guard entry on
+  top of the page whenever Back has something to do (`back.wantsGuard`: everywhere but the bare
+  setup screen) and, when Back pops it, does that instead (`back.backAction`): close the newest
+  console popover (they register with `g.onBack()`), close a dismissible sheet, go from the
+  result screen to setup, or pause the live match. `syncGuard()` re-pushes it each frame and drops
+  it (`history.back()`, flagged `unwinding`) on the setup screen. Dismissible sheets (Pause, Help,
+  Codex, Picker) also close with their ✕ (`CloseX`, sticky in the corner) and a tap on the
+  backdrop (`useBackdropClose`: the press must start on the backdrop).
 - **Balance by measurement:** weapon damage is tuned so measured damage per shot tracks `rating`
   (`npm run balance`; `BALANCE_IDS=a,b BALANCE_SEEDS=15` for a subset). Re-measure before and after
   changing a weapon; `docs/weapon-balance-baseline.md` has the first full run and the rebalance.

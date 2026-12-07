@@ -301,3 +301,26 @@ test('held upright: setup fits the width, and a live match waits behind a card u
   await expect.poll(async () => (await state()).human).toBe(true);
   expect(cap.errors).toEqual([]);
 });
+
+test('a sheet goes away with its ✕ or a tap on the dimmed backdrop', async ({ page }) => {
+  const cap = captureErrors(page);
+  await boot(page);
+  await myTurn(page);
+  const paused = page.getByRole('dialog', { name: 'Paused' });
+  await page.locator('.gripmenu').tap();
+  await expect(paused).toBeVisible();
+  // the ✕ is a full-size touch target in the sheet's corner
+  const x = (await page.locator('.xclose').boundingBox())!;
+  expect(x.width).toBeGreaterThanOrEqual(44);
+  expect(x.height).toBeGreaterThanOrEqual(44);
+  await page.locator('.xclose').tap();
+  await expect(paused).toBeHidden();
+  expect(await page.evaluate(() => (window as any).__crater.engine.paused)).toBe(false);
+  // a tap outside the sheet
+  await page.locator('.gripmenu').tap();
+  await expect(paused).toBeVisible();
+  const sheet = (await page.locator('.sheet').boundingBox())!;
+  await page.touchscreen.tap(sheet.x / 2, sheet.y + sheet.height / 2);
+  await expect(paused).toBeHidden();
+  expect(cap.errors).toEqual([]);
+});

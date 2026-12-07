@@ -581,6 +581,17 @@ kbd { background: var(--panel-2); border: 1px solid var(--line-2); border-bottom
   * { transition-duration: .01ms !important; }
 }
 
+/* The ✕ on a sheet that can be dismissed: pinned to the sheet's top corner while it scrolls.
+   (Tapping the dimmed backdrop, Escape, and the browser's Back button close it too.) */
+.xclose {
+  position: sticky; top: 0; float: right; z-index: 3;
+  display: grid; place-items: center; width: 36px; height: 36px; padding: 0; margin: -6px -10px 4px 12px;
+  border-radius: 50%; background: var(--panel-2); border-color: var(--line-2); color: var(--muted);
+}
+.xclose svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+@media (hover: hover) { .xclose:hover:not(:disabled) { color: var(--text); } }
+@media (pointer: coarse) { .xclose { width: 44px; height: 44px; margin: -10px -14px 2px 10px; } }
+
 /* ============================ phone grips ============================
    A phone held sideways. The console splits down the middle and each half slides out to an edge,
    under a thumb, like the grips of a handheld: the left moves and loads (Menu, shaping, the loaded

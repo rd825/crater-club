@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useGame, useVersion } from './ctx.tsx';
-import { useDialog } from './useDialog.ts';
+import { useDialog, useBackdropClose } from './useDialog.ts';
+import { CloseX } from './CloseX.tsx';
 import { WEAPONS, WEAPON_IDS } from '../data/weapons.ts';
 import { iconSrc } from '../render/sprites.ts';
 
@@ -13,6 +14,7 @@ export function Codex(): React.JSX.Element {
   useVersion();
   const ref = useRef<HTMLDivElement>(null);
   useDialog(ref);
+  const backdrop = useBackdropClose(() => g.closeSheet());
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('name');
   const rec = g.store.record, q = query.trim().toLowerCase();
@@ -25,9 +27,10 @@ export function Codex(): React.JSX.Element {
     || a.w.name.localeCompare(b.w.name));
   const tried = WEAPON_IDS.filter((id) => use(id).fired > 0).length;
   return (
-    <div className="overlay open" role="dialog" aria-modal="true" aria-label="Weapons and record" ref={ref} tabIndex={-1}
+    <div className="overlay open" role="dialog" aria-modal="true" aria-label="Weapons and record" ref={ref} tabIndex={-1} {...backdrop}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); g.closeSheet(); } }}>
       <div className="sheet wide">
+        <CloseX onClose={() => g.closeSheet()} />
         <h2>Weapons &amp; record</h2>
         <p className="lede">
           {rec.played > 0

@@ -152,7 +152,8 @@ export function Console(): React.JSX.Element | null {
     const esc = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.stopPropagation(); shut(); } };
     document.addEventListener('pointerdown', away);
     document.addEventListener('keydown', esc, true);
-    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc, true); };
+    const offBack = g.onBack(shut); // the browser's / phone's Back button shuts it too
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc, true); offBack(); };
   }, [pop, g]);
 
   if (!S) return null;
