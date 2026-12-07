@@ -73,7 +73,7 @@ for (const [name, w, h, ins] of PHONES) {
       const box = (e: Element) => { const q = e.getBoundingClientRect(); return { l: q.left, t: q.top, r: q.right, b: q.bottom, w: q.width, h: q.height }; };
       const g = (window as any).__crater, f = box(document.getElementById('field')!);
       const btns = [...document.querySelectorAll('.dock button')].filter((e) => (e as HTMLElement).offsetParent !== null).map((e) => ({ name: e.getAttribute('aria-label') || e.textContent, ...box(e) }));
-      const lab = box(document.querySelector('.fire > span')!), fire = box(document.querySelector('.fire')!);
+      const lab = box(document.querySelector('.fire-short')!), fire = box(document.querySelector('.fire')!);
       return {
         scroll: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],
         field: f, W: g.engine.W, ui: g.renderer.ui, btns, lab, fire,
@@ -112,7 +112,10 @@ for (const [name, w, h, ins] of PHONES) {
     expect(m.field.w).toBeGreaterThanOrEqual(fit - 2);
     // the painted labels are enlarged for the small field
     expect(m.ui).toBeGreaterThan(1);
-    // the Fire trigger's word fits on it
+    // the Fire trigger's word is set level (wider than tall, as it would be turned with the phone) and fits on it
+    expect(m.lab.w).toBeGreaterThan(m.lab.h);
+    expect(m.lab.l).toBeGreaterThanOrEqual(m.fire.l);
+    expect(m.lab.r).toBeLessThanOrEqual(m.fire.r);
     expect(m.lab.t).toBeGreaterThanOrEqual(m.fire.t);
     expect(m.lab.b).toBeLessThanOrEqual(m.fire.b);
     expect(m.fire.h).toBeGreaterThanOrEqual(56);
@@ -130,11 +133,13 @@ test('arming on the grips moves nothing: Cancel floats over the field, and the s
   const lay = () => page.evaluate(() => ['#field', '.half.lhs', '.half.rhs', '.act'].map((s) => { const r = document.querySelector(s)!.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(','); }).join(' | '));
   const before = await lay();
   await page.locator('.fire').tap();
-  await expect(page.locator('.fire')).toHaveText(/Confirm/);
+  // armed: the trigger turns red and still reads Fire (as the field's "Tap Fire again" line says)
+  await expect(page.locator('.fire.armed')).toBeVisible();
+  await expect(page.locator('.fire .fire-short')).toHaveText('Fire');
+  await expect(page.getByRole('button', { name: 'Fire: confirm the shot' })).toBeVisible();
   await expect(page.locator('.cancel')).toBeVisible();
   expect(await lay()).toBe(before);
-  // the confirm label still fits on the trigger
-  const fits = await page.evaluate(() => { const f = document.querySelector('.fire')!.getBoundingClientRect(), l = document.querySelector('.fire > span')!.getBoundingClientRect(); return l.top >= f.top && l.bottom <= f.bottom; });
+  const fits = await page.evaluate(() => { const f = document.querySelector('.fire')!.getBoundingClientRect(), l = document.querySelector('.fire-short')!.getBoundingClientRect(); return l.left >= f.left && l.right <= f.right && l.width > l.height; });
   expect(fits).toBe(true);
   // Cancel stays on the field, clear of the grips
   const c = await page.locator('.cancel').boundingBox(), rhs = await page.locator('.half.rhs').boundingBox();

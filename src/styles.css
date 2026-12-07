@@ -162,7 +162,7 @@ button:focus-visible, .chip:focus-visible { outline-offset: 2px; }
    their groups sit in the rail's own row; on a phone they become the two grips (see the end). */
 .half { display: contents; }
 /* parts that exist only on the phone grips */
-.gripmenu, .shape-toggle, .fuel, .wn-badge, .meta .loaded { display: none; }
+.gripmenu, .shape-toggle, .fuel, .wn-badge, .meta .loaded, .fire-short { display: none; }
 .shapepop { display: contents; }
 /* hairline between neighbouring groups */
 .grp + .grp::before, .grp + .act::before, .half.rhs > .grp:first-child::before {
@@ -668,18 +668,16 @@ kbd { background: var(--panel-2); border: 1px solid var(--line-2); border-bottom
   .gauge.angle .slide button:first-of-type, .gauge.power .slide button:last-of-type { order: 1; }
   .gauge.angle .slide button:last-of-type, .gauge.power .slide button:first-of-type { order: 3; }
   .act { flex: 1 1 auto; width: 44px; min-height: 56px; margin: 4px 0 0; align-self: center; flex-direction: column; }
-  /* The trigger: a tall amber plate under the right thumb, its word set on end. Holding the
-     width of a single 44px column keeps Fire and Confirm from ever moving the field. */
+  /* The trigger: a tall amber plate under the right thumb, with its word set level like every
+     other label on the screen (set on end, it read as if it hadn't turned with the phone). One
+     44px column is too narrow for "Confirm", so the word stays Fire and the armed state shows in
+     red, with the field's "Tap Fire again to confirm" line; nothing on it changes width. */
   .dock .fire, .dock .fire.two {
     flex: 1 1 auto; width: 44px; min-width: 0; height: auto; min-height: 56px;
     padding: 8px 0; flex-direction: column; font-size: 15px;
-    container-type: size; /* its height is set by the grip, never by the word on it */
   }
-  /* the word shrinks to the trigger on a short screen, so "Confirm" always fits end to end */
-  .fire > span:first-child {
-    writing-mode: vertical-rl; rotate: 180deg; letter-spacing: 1px; white-space: nowrap;
-    font-size: clamp(11px, calc((100cqh - 18px) / 5.4), 15px);
-  }
+  .fire-word { display: none; }
+  .fire-short { display: block; letter-spacing: .3px; white-space: nowrap; }
   /* Cancel floats over the field beside the trigger, so arming never reflows the grip */
   .cancel { right: calc(100% + 14px); bottom: 0; height: 44px; }
 
