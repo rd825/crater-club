@@ -370,3 +370,60 @@ test('the music track is served with the game, small enough to cache for offline
   expect(size).toBeGreaterThan(100_000);
   expect(size).toBeLessThan(3_000_000);
 });
+
+test('Back closes what is open, or pauses the match, and never leaves the game', async ({ page }) => {
+  const cap = captureErrors(page);
+  await boot(page);
+  await page.evaluate(() => { const g = (window as any).__crater; g.saveSettings({ ...g.settings, players: [{ type: 'human' }, { type: 'regular' }], deal: 'random', tracer: 'off', volleys: 3, confirm: 'on' }); });
+  await page.getByRole('button', { name: 'Start match' }).click();
+  await page.waitForFunction(() => (window as any).__crater.engine.canHuman(), null, { timeout: 60_000 });
+  const url = page.url();
+  const guarded = () => page.waitForFunction(() => (history.state as any)?.crater === 'guard');
+  const paused = page.getByRole('dialog', { name: 'Paused' });
+
+  // on the field, Back pauses; Back again resumes
+  await guarded();
+  await page.goBack();
+  await expect(paused).toBeVisible();
+  expect(page.url()).toBe(url);
+  await guarded();
+  await page.goBack();
+  await expect(paused).toBeHidden();
+  expect(await page.evaluate(() => (window as any).__crater.engine.paused)).toBe(false);
+
+  // an open hand tray just closes
+  await page.waitForFunction(() => (window as any).__crater.engine.canHuman());
+  await page.locator('.weapon-now').click();
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await guarded();
+  await page.goBack();
+  await expect(page.getByRole('listbox')).toBeHidden();
+  await expect(paused).toBeHidden();
+
+  // a sheet closes the way its own button does (How to play, opened from the pause sheet, goes
+  // straight back to the match, as "Got it" does)
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: 'How to play' }).click();
+  await expect(page.getByRole('dialog', { name: 'How to play' })).toBeVisible();
+  await guarded();
+  await page.goBack();
+  await expect(page.getByRole('dialog', { name: 'How to play' })).toBeHidden();
+  await expect(paused).toBeHidden();
+  expect(await page.evaluate(() => (window as any).__crater.engine.paused)).toBe(false);
+
+  // the ✕ and a click on the backdrop close a sheet too
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: 'Weapons & record' }).click();
+  await page.locator('.xclose').click();
+  await expect(page.getByRole('dialog', { name: 'Weapons and record' })).toBeHidden();
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await expect(paused).toBeVisible();
+  // a drag that starts inside the sheet and ends outside it doesn't
+  const sheet = (await page.locator('.sheet').boundingBox())!;
+  await page.mouse.move(sheet.x + 30, sheet.y + 30); await page.mouse.down(); await page.mouse.move(4, 4); await page.mouse.up();
+  await expect(paused).toBeVisible();
+  await page.mouse.click(4, 4);
+  await expect(paused).toBeHidden();
+  expect(page.url()).toBe(url);
+  expect(cap.errors).toEqual([]);
+});

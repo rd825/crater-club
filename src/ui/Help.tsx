@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { useGame, useVersion } from './ctx.tsx';
-import { useDialog } from './useDialog.ts';
+import { useDialog, useBackdropClose } from './useDialog.ts';
+import { CloseX } from './CloseX.tsx';
 import { iconSrc } from '../render/sprites.ts';
 
 const K = ({ children }: { children: string }): React.JSX.Element => <kbd>{children}</kbd>;
@@ -12,10 +13,12 @@ export function Help(): React.JSX.Element {
   useVersion();
   const ref = useRef<HTMLDivElement>(null);
   useDialog(ref);
+  const backdrop = useBackdropClose(() => g.closeHelp());
   return (
-    <div className="overlay open" role="dialog" aria-modal="true" aria-label="How to play" ref={ref} tabIndex={-1}
+    <div className="overlay open" role="dialog" aria-modal="true" aria-label="How to play" ref={ref} tabIndex={-1} {...backdrop}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); g.closeHelp(); } }}>
       <div className="sheet wide help">
+        <CloseX onClose={() => g.closeHelp()} />
         <h2>How to play</h2>
         <p className="lede">Take turns lobbing shots across ground you can reshape. Each turn: move if you like, shape the ground if you like, then fire once.</p>
         <ol className="steps">

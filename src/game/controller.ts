@@ -13,6 +13,7 @@ import { DEFAULT_SETTINGS, validateSettings, type Settings } from '../data/optio
 import { WEAPONS } from '../data/weapons.ts';
 import { clamp, aimEnd } from '../engine/math.ts';
 import { lockAxis, relAim, uiScale, uprightStep, type AimAxis } from './touch.ts';
+import { backAction, wantsGuard } from './back.ts';
 import { Glow } from '../render/glow.ts';
 import { addMatch, addGame, seriesWinners, shareText, validateRecord, seedFromCode, randomCode } from './record.ts';
 import { Music } from '../audio/music.ts';
@@ -59,6 +60,13 @@ export class GameController {
   private upMq = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(orientation: portrait) and (pointer: coarse)') : null;
   /** The match is paused because the phone is upright (and by nothing else). */
   private uprightHeld = false;
+  /** Closers for the console popovers that are open (the newest last): Back shuts the newest. */
+  private backHandlers: (() => void)[] = [];
+  /** Our history "guard" entry is the current one, so the next Back is ours (see back.ts). */
+  private guarded = false;
+  /** When we called history.back() ourselves to drop the guard (0: we haven't); the next
+   *  popstate is that one. */
+  private unwinding = 0;
   private attached = false;
   /** Keyboard-highlighted shaping tool (A/D cycle it, Enter applies it). */
   selTool: ShapeTool = 'dig';
@@ -358,6 +366,12 @@ export class GameController {
     window.addEventListener('pointerdown', (e) => { if (this.renderer) this.renderer.touch = e.pointerType !== 'mouse'; }, { capture: true, passive: true });
     window.addEventListener('keydown', () => { if (this.renderer) this.renderer.touch = false; }, { capture: true, passive: true });
     document.addEventListener('fullscreenchange', () => { this.store.fullscreen = !!document.fullscreenElement; this.store.bump(); });
+    // Back closes what's open, or pauses the match, instead of leaving the page (see back.ts).
+    // A reload lands on the guard an earlier load of the page pushed. Make it a plain entry: the
+    // entry under it belongs to that earlier load, so stepping back to it would load the page
+    // again. The next frame pushes a guard of this page's own.
+    try { if ((history.state as { crater?: string } | null)?.crater === 'guard') history.replaceState(null, ''); } catch { /* ignore */ }
+    window.addEventListener('popstate', this.onPop);
     // Interface tick on any button / select / disclosure press. Fire has its own sound, and the
     // Sound button is skipped so stepping the volume down isn't answered at the old level.
     window.addEventListener('click', (e) => {
@@ -438,6 +452,41 @@ export class GameController {
     if (r.show !== this.store.upright) { this.store.upright = r.show; this.store.bump(); }
   }
 
+  /** Register a console popover's closer for the Back button; returns the unregister call. */
+  onBack(close: () => void): () => void {
+    this.backHandlers.push(close);
+    return () => { const i = this.backHandlers.lastIndexOf(close); if (i >= 0) this.backHandlers.splice(i, 1); };
+  }
+  /** What Back does in the game (see back.ts): close the newest thing open, or pause the match. */
+  back(): void {
+    switch (backAction({ popover: this.backHandlers.length > 0, overlay: this.store.overlay, live: this.inLiveMatch() })) {
+      case 'popover': this.backHandlers[this.backHandlers.length - 1](); break;
+      case 'closeSheet': this.closeSheet(); break;
+      case 'closePicker': this.closePicker(); break;
+      case 'menu': this.showMenu(); break;
+      case 'pause': this.openPause(); break;
+      case 'none': break;
+    }
+  }
+  /** Keep one guard entry on top of the page's history while Back has something to do, and drop
+   *  it when it hasn't (on the setup screen), so Back from there leaves as it normally would. */
+  private syncGuard(): void {
+    // (should our own Back never come back, e.g. there was no entry under the guard, stop waiting)
+    if (this.unwinding && performance.now() - this.unwinding > 1000) { this.unwinding = 0; this.guarded = false; }
+    if (this.unwinding) return;
+    const want = wantsGuard({ popover: this.backHandlers.length > 0, overlay: this.store.overlay });
+    try {
+      if (want && !this.guarded) { history.pushState({ crater: 'guard' }, ''); this.guarded = true; }
+      else if (!want && this.guarded) { this.unwinding = performance.now(); history.back(); }
+    } catch { /* history unavailable (sandboxed frame): Back just behaves as usual */ }
+  }
+  private onPop = (): void => {
+    if (this.unwinding) { this.unwinding = 0; this.guarded = false; return; }
+    if (!this.guarded) return; // a history move that isn't ours (the guard was already gone)
+    this.guarded = false; // the next frame puts it back if Back still has work to do
+    this.safely(() => this.back());
+  };
+
   /** Full screen (where the browser allows it: Android, desktop; not iPhone), turned sideways. */
   toggleFullscreen(): void {
     const orient = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void>; unlock?: () => void };
@@ -461,6 +510,7 @@ export class GameController {
       this.buzz();
       if ((this.frameN = (this.frameN + 1) % 45) === 0) this.measureHud(); // plates wrap as names and counts change
       this.checkUpright();
+      this.syncGuard();
       // keep canvas backing in sync with world width (it changes per match)
       if (this.cv && this.engine.W && Math.abs(this.cv.height / this.cv.width - H / this.engine.W) > 0.001) this.resize();
       try {

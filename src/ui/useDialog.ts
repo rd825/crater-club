@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 
 const FOCUSABLE = 'button:not(:disabled), select:not(:disabled), input:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
 
@@ -25,4 +25,15 @@ export function useDialog(ref: RefObject<HTMLElement | null>): void {
     el.addEventListener('keydown', onKey);
     return () => el.removeEventListener('keydown', onKey);
   }, [ref]);
+}
+
+/** Close a sheet with a tap or click on the dimmed backdrop around it. The press has to start on
+ *  the backdrop too: a drag that began inside the sheet (selecting text, scrolling a list) and
+ *  ended outside it must not close the sheet. Spread the result on the `.overlay` element. */
+export function useBackdropClose(close: () => void): { onPointerDown: (e: React.PointerEvent) => void; onClick: (e: React.MouseEvent) => void } {
+  const down = useRef(false);
+  return {
+    onPointerDown: (e) => { down.current = e.target === e.currentTarget; },
+    onClick: (e) => { if (down.current && e.target === e.currentTarget) close(); down.current = false; },
+  };
 }

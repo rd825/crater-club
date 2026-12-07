@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { useGame, useVersion } from './ctx.tsx';
-import { useDialog } from './useDialog.ts';
+import { useDialog, useBackdropClose } from './useDialog.ts';
+import { CloseX } from './CloseX.tsx';
 import { OPTS, type Settings } from '../data/options.ts';
 
 /** One sheet, two jobs: opened during a match it is the pause menu (play stops underneath);
@@ -10,6 +11,7 @@ export function Pause(): React.JSX.Element {
   useVersion();
   const ref = useRef<HTMLDivElement>(null);
   useDialog(ref);
+  const backdrop = useBackdropClose(() => g.closeSheet());
   const s = g.settings, live = g.inLiveMatch(), S = g.engine.S;
   const set = (patch: Partial<Settings>): void => g.saveSettings({ ...s, ...patch });
   const pick = (label: string, k: 'music' | 'glow' | 'text' | 'confirm'): React.JSX.Element => (
@@ -20,9 +22,10 @@ export function Pause(): React.JSX.Element {
     </label>
   );
   return (
-    <div className="overlay open" role="dialog" aria-modal="true" aria-label={live ? 'Paused' : 'Settings'} ref={ref} tabIndex={-1}
+    <div className="overlay open" role="dialog" aria-modal="true" aria-label={live ? 'Paused' : 'Settings'} ref={ref} tabIndex={-1} {...backdrop}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); g.closeSheet(); } }}>
       <div className="sheet">
+        <CloseX onClose={() => g.closeSheet()} />
         <h2>{live ? 'Paused' : 'Settings'}</h2>
         {live && <p className="lede">{S.sandbox ? 'The playground is on hold.' : 'The match is on hold. Leaving keeps it: you can resume from the setup screen at the start of this turn.'}</p>}
         <div className="group">

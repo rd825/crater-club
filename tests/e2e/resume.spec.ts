@@ -10,7 +10,14 @@ test('snapshot + reload restores the match via window.claude.hot', async ({ page
     (window as any).claude = {
       hot: {
         snapshot: (f: () => unknown) => { (window as any).__snap = f; },
-        ready: (f: (d: unknown) => void) => f(JSON.parse(sessionStorage.getItem('snap') || '{}')),
+        // Note what was restored the moment it is restored: the computer players carry on at once
+        // (and fast, under the time-warp shim), so reading the match a few polls later could find
+        // it a round or two on, on a busy machine.
+        ready: (f: (d: unknown) => void) => {
+          f(JSON.parse(sessionStorage.getItem('snap') || '{}'));
+          const g = (window as any).__crater, S = g?.engine?.S;
+          (window as any).__restored = S && { round: S.round, turn: S.turn, scores: [...S.scores], biome: S.env.biome, demo: S.demo };
+        },
       },
     };
   });
@@ -38,14 +45,12 @@ test('snapshot + reload restores the match via window.claude.hot', async ({ page
     return g && g.engine.S && g.engine.S.phase !== 'over';
   }, null, { timeout: 30_000 });
 
-  const after = await page.evaluate(() => {
-    const g = (window as any).__crater, S = g.engine.S;
-    return { round: S.round, turn: S.turn, scores: [...S.scores], biome: S.env.biome, overlay: g.store.overlay };
-  });
+  const after = await page.evaluate(() => ({ ...(window as any).__restored, overlay: (window as any).__crater.store.overlay }));
 
   expect(after.biome).toBe(before.biome);
   expect(after.round).toBe(before.round);
   expect(after.scores).toEqual(before.scores);
+  expect(after.demo).toBe(false);
   expect(after.overlay).not.toBe('menu'); // it restored rather than showing the menu
   expect(cap.errors).toEqual([]);
 });
